@@ -50,6 +50,97 @@ const VOICES = [
   { id: 'off', name: '关闭' },
 ];
 const MASTER_STREAK = 2; // 连续答对多少次算掌握
+const PACES = [
+  { id: 'learn', name: '学习', desc: '答对后停下，按 Enter 继续' },
+  { id: 'speed', name: '速度', desc: '答对直接跳下一词' },
+];
+
+/* ---------- 按键统计（只统计英文跟打） ---------- */
+const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
+const KEY_ROWS = [
+  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+  ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
+];
+const FINGERS = [
+  { id: 'lp', name: '左手小指', keys: ['q', 'a', 'z'] },
+  { id: 'lr', name: '左手无名指', keys: ['w', 's', 'x'] },
+  { id: 'lm', name: '左手中指', keys: ['e', 'd', 'c'] },
+  { id: 'li', name: '左手食指', keys: ['r', 'f', 'v', 't', 'g', 'b'] },
+  { id: 'ri', name: '右手食指', keys: ['y', 'h', 'n', 'u', 'j', 'm'] },
+  { id: 'rr', name: '右手无名指', keys: ['i', 'k'] },
+  { id: 'rm', name: '右手中指', keys: ['o', 'l'] },
+  { id: 'rp', name: '右手小指', keys: ['p'] },
+];
+const KEY_FINGER = {};
+FINGERS.forEach((f) => f.keys.forEach((k) => { KEY_FINGER[k] = f.id; }));
+
+function normKey(ch) {
+  if (ch == null) return '';
+  const c = String(ch).toLowerCase();
+  if (c >= 'a' && c <= 'z') return c;
+  if (c === ' ') return 'space';
+  return '';
+}
+function normalizeKeys(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach((k) => {
+    if (k !== 'space' && !/^[a-z]$/.test(k)) return;
+    const v = raw[k];
+    if (!v || typeof v !== 'object') return;
+    const n = Math.max(0, Math.floor(Number(v.n) || 0));
+    const bad = Math.max(0, Math.floor(Number(v.bad) || 0));
+    const miss = Math.max(0, Math.floor(Number(v.miss) || 0));
+    if (n || bad || miss) out[k] = { n: n, bad: bad, miss: miss };
+  });
+  return out;
+}
+function keyRec(k) {
+  const ks = state.keys || (state.keys = {});
+  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0 });
+}
+function recordKey(targetCh, typedCh, hit) {
+  const tk = normKey(targetCh);
+  const ck = normKey(typedCh);
+  if (ck) {
+    const r = keyRec(ck);
+    r.n++;
+    if (!hit) r.bad++;
+    if (session) {
+      session.keyN[ck] = (session.keyN[ck] || 0) + 1;
+      if (!hit) session.keyBad[ck] = (session.keyBad[ck] || 0) + 1;
+    }
+  }
+  if (!hit && tk && tk !== ck) keyRec(tk).miss++;
+}
+function keyTotals() {
+  const ks = state.keys || {};
+  let n = 0, bad = 0, miss = 0, counted = 0;
+  Object.keys(ks).forEach((k) => {
+    const r = ks[k];
+    n += r.n; bad += r.bad; miss += r.miss;
+    if (r.n >= KEY_MIN_SAMPLES) counted++;
+  });
+  return { n: n, bad: bad, miss: miss, counted: counted, rate: n ? (bad / n) * 100 : null };
+}
+function fingerStats() {
+  const ks = state.keys || {};
+  return FINGERS.map((f) => {
+    let n = 0, bad = 0, miss = 0, enough = 0;
+    f.keys.forEach((k) => {
+      const r = ks[k];
+      if (!r || r.n < KEY_MIN_SAMPLES) return;
+      n += r.n; bad += r.bad; miss += r.miss; enough++;
+    });
+    return { id: f.id, name: f.name, n: n, bad: bad, miss: miss, enough: enough, rate: n ? (bad / n) * 100 : null };
+  });
+}
+function autoPlayOnAppear(mode) {
+  if (mode === 'listen') return true;
+  if (mode === 'copy') return state.settings.pace === 'learn';
+  return false;
+}
 
 /* ---------- 状态（localStorage） ---------- */
 const BASE = JSON.parse($('#base-data').textContent);
@@ -59,6 +150,7 @@ const DEFAULT_SETTINGS = {
   bookId: BASE.books[0].id,
   chapterId: BASE.books[0].chapters[0].id,
   mode: 'dictation',
+  pace: 'learn',
   order: 'seq',
   count: 20,
   voice: 'online-us',
@@ -76,6 +168,7 @@ function normalizeState(raw) {
     added: isObj(s.added) ? s.added : {},
     overrides: isObj(s.overrides) ? s.overrides : {},
     progress: isObj(s.progress) ? s.progress : {},
+    keys: normalizeKeys(s.keys),
     daily: isObj(s.daily) ? s.daily : {},
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
@@ -259,6 +352,8 @@ function startSession(scope) {
     activeMs: 0,
     keysOk: 0,
     keysBad: 0,
+    keyN: {},
+    keyBad: {},
     chars: 0,
     hints: 0,
     newlyMastered: 0,
@@ -288,7 +383,7 @@ function beginWord() {
   s.wordStartAt = 0;
   ghost.value = '';
   renderStage();
-  if (s.mode === 'listen') playAudio(s.cur);
+  if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
 }
 
 function elapsedMs() {
@@ -365,11 +460,12 @@ function renderPrompt() {
   const s = session;
   const w = s.cur;
   const revealed = s.state !== 'typing';
+  const speakerSm = '<button type="button" class="speaker sm" id="btnSpeak" title="播放发音（不算提示）">🔊</button>';
   let html = '';
   if (s.mode === 'copy') {
-    html = meaningHtml(w, false) + exampleHtml(w);
+    html = speakerSm + meaningHtml(w, false) + exampleHtml(w);
   } else if (s.mode === 'dictation') {
-    html = meaningHtml(w, true) + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
+    html = speakerSm + meaningHtml(w, true) + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
   } else {
     html = '<button type="button" class="speaker" id="btnSpeak" title="重播发音">🔊</button>';
     html += revealed ? meaningHtml(w, false) + exampleHtml(w) : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>';
@@ -415,7 +511,7 @@ function renderFeedback() {
       '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    el.textContent = s.hinted ? '用了提示，记为待复习' : '正确';
+    el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
   } else {
     el.className = 'feedback';
     el.textContent = '';
@@ -454,6 +550,13 @@ function renderSummary() {
   if (badWords.length) {
     html += '<div class="wrong-list">待复习：' + badWords.slice(0, 12).map((w) => esc(w.w)).join('、') +
       (badWords.length > 12 ? ' 等 ' + badWords.length + ' 词' : '') + '</div>';
+  }
+  const topBad = Object.keys(s.keyBad || {})
+    .sort((a, b) => s.keyBad[b] - s.keyBad[a] || (s.keyN[b] || 0) - (s.keyN[a] || 0))
+    .slice(0, 3);
+  if (topBad.length) {
+    html += '<div class="wrong-list">本轮错键：' +
+      topBad.map((k) => (k === 'space' ? '空格' : k) + ' ' + s.keyBad[k] + ' 次').join('、') + '</div>';
   }
   html += '<div class="acts">' +
     (badWords.length ? '<button type="button" class="btn primary" id="btnSumWrong">练这 ' + badWords.length + ' 个错词</button>' : '') +
@@ -494,13 +597,13 @@ function finishWord(result) {
   clearTimeout(s.timer);
   if (final === 'ok') {
     s.state = 'reveal';
-    s.timer = setTimeout(nextWord, s.mode === 'copy' ? 140 : 450);
+    if (state.settings.pace === 'speed') s.timer = setTimeout(nextWord, 120);
   } else {
     s.state = 'wait';
   }
   save();
   renderStage();
-  playAudio(w);
+  if (s.mode === 'dictation') playAudio(w);
   renderBadge();
 }
 function nextWord() {
@@ -583,8 +686,10 @@ ghost.addEventListener('input', (e) => {
     let bad = false;
     for (let j = prev.length; j < v.length; j++) {
       const t = target[j];
-      if (t != null && v[j].toLowerCase() === t.toLowerCase()) s.keysOk++;
+      const hit = t != null && v[j].toLowerCase() === t.toLowerCase();
+      if (hit) s.keysOk++;
       else { s.keysBad++; bad = true; }
+      if (s.mode === 'copy') recordKey(t, v[j], hit);
     }
     markStart();
     if (bad) {

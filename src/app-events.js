@@ -82,6 +82,14 @@ $('#setup').addEventListener('click', (e) => {
     }
     return;
   }
+  const paceBtn = e.target.closest('#setPace button');
+  if (paceBtn) {
+    state.settings.pace = paceBtn.getAttribute('data-pace');
+    save();
+    renderSetup();
+    if (session && session.state !== 'done') { renderStage(); ghost.focus({ preventScroll: true }); }
+    return;
+  }
   if (e.target.closest('#btnStart')) startFromSetup();
 });
 
@@ -92,7 +100,10 @@ $('#stage').addEventListener('click', (e) => {
   if (id === 'btnStartBig') startFromSetup();
   else if (id === 'btnAgain') { if (session) startSession(session.scope); }
   else if (id === 'btnQuit') { if (session) endSession(); }
-  else if (id === 'btnSpeak') { if (session) playAudio(session.cur); }
+  else if (id === 'btnSpeak') {
+    if (session) playAudio(session.cur);
+    if (session && session.state !== 'done') ghost.focus({ preventScroll: true });
+  }
   else if (id === 'btnSumWrong') {
     const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
@@ -228,6 +239,26 @@ $('#view-wrong').addEventListener('click', (e) => {
     delete state.progress[btn.getAttribute('data-k')];
     save();
     refreshAll();
+  }
+});
+
+/* ---------- 统计 ---------- */
+$('#view-stats').addEventListener('click', (e) => {
+  const key = e.target.closest('.kb-key');
+  if (key) {
+    const k = key.getAttribute('data-k');
+    statsKey = statsKey === k ? '' : k;
+    renderStats();
+    return;
+  }
+  if (e.target.closest('#btnClearKeys')) {
+    confirmDialog('清空全部按键统计？学习进度和词库不会动。', '清空', () => {
+      state.keys = {};
+      statsKey = '';
+      save();
+      renderStats();
+      toast('已清空按键统计');
+    });
   }
 });
 

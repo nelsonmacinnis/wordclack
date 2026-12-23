@@ -23,6 +23,8 @@ function showTab(tab) {
     renderLibrary();
   } else if (tab === 'wrong') {
     renderWrong();
+  } else if (tab === 'stats') {
+    renderStats();
   }
   renderBadge();
 }
@@ -46,6 +48,9 @@ function renderSetup() {
   }).join('') + '</select></label>';
   html += '<div class="mode-cards">' + MODES.map((m) =>
     '<button type="button" class="mode-card' + (m.id === s.mode ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b><small>' + m.desc + '</small></button>').join('') + '</div>';
+  html += '<label class="f"><span>节奏</span><div class="seg" id="setPace">' + PACES.map((p) =>
+    '<button type="button" data-pace="' + p.id + '"' + (p.id === s.pace ? ' class="on"' : '') + '>' + p.name + '</button>').join('') + '</div></label>';
+  html += '<div class="setup-note">' + esc((PACES.find((p) => p.id === s.pace) || PACES[0]).desc) + '</div>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
   html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
@@ -184,4 +189,72 @@ function renderWrong() {
   });
   html += '</tbody></table></div>';
   $('#wrongBody').innerHTML = html;
+}
+
+/* ---------- 统计：手指热力图 ---------- */
+let statsKey = '';
+const HEAT_LABELS = ['<3%', '3–4.5%', '4.5–6%', '6–9%', '≥9%'];
+function heatLevel(rate) {
+  if (rate == null) return 'na';
+  return rate < 3 ? 0 : rate < 4.5 ? 1 : rate < 6 ? 2 : rate < 9 ? 3 : 4;
+}
+const keyName = (k) => (k === 'space' ? '空格' : k);
+const pct1 = (v) => v.toFixed(1) + '%';
+function statsRead() {
+  const ks = state.keys || {};
+  if (statsKey) {
+    const r = ks[statsKey];
+    if (!r || !r.n) return keyName(statsKey) + '：还没有击键记录';
+    const f = KEY_FINGER[statsKey];
+    const who = f ? ((FINGERS.find((x) => x.id === f) || {}).name || '') : '拇指';
+    return keyName(statsKey) + ' · ' + who + ' · 击键 ' + r.n + ' 次 · 敲错 ' + r.bad + ' 次 · 错键率 ' + pct1((r.bad / r.n) * 100) +
+      ' · 本该敲它却没敲 ' + r.miss + ' 次' + (r.n < KEY_MIN_SAMPLES ? ' · 样本不足，暂不染色' : '');
+  }
+  const ranked = fingerStats().filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
+  if (!ranked.length) return '还没有够样本的跟打记录。去「练习」选英文跟打，练几轮再回来看。';
+  if (ranked[0].rate <= 0) return '点任意键看明细 · 目前还没有敲错记录';
+  return '点任意键看明细 · 错键率最高的手指：' + ranked[0].name + ' ' + pct1(ranked[0].rate);
+}
+function renderStats() {
+  const ks = state.keys || {};
+  const t = keyTotals();
+  const fs = fingerStats();
+  const ranked = fs.filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
+  const rest = fs.filter((f) => f.rate == null);
+  const maxRate = ranked.length ? ranked[0].rate : 0;
+  let html = '<div class="section-head"><h2>统计</h2>' +
+    '<span class="sub">只统计英文跟打的击键 · 手指按 QWERTY 标准指法推断 · 击键少于 ' + KEY_MIN_SAMPLES + ' 次的键灰显</span>' +
+    '<div class="acts"><button type="button" class="btn" id="btnClearKeys"' + (t.n ? '' : ' disabled') + '>清空按键统计</button></div></div>';
+  html += '<div class="stats-layout"><div class="stats-top">' +
+    '<div class="card kpi"><b>' + t.n + '</b><span>累计击键</span></div>' +
+    '<div class="card kpi"><b>' + t.bad + '</b><span>敲错次数</span></div>' +
+    '<div class="card kpi"><b>' + (t.rate == null ? '—' : pct1(t.rate)) + '</b><span>整体错键率</span></div>' +
+    '<div class="card kpi"><b>' + t.counted + ' / 27</b><span>样本足够的键</span></div></div>';
+  html += '<div class="card panel"><h3 class="panel-title">键盘热力</h3><div class="kb">';
+  KEY_ROWS.forEach((row, i) => {
+    html += '<div class="kb-row r' + (i + 1) + '">';
+    row.forEach((k) => {
+      const r = ks[k];
+      const lv = r && r.n >= KEY_MIN_SAMPLES ? heatLevel((r.bad / r.n) * 100) : 'na';
+      html += '<button type="button" class="kb-key' + (statsKey === k ? ' sel' : '') + '" data-k="' + k + '" data-lv="' + lv + '">' + k + '</button>';
+    });
+    html += '</div>';
+  });
+  const sp = ks.space;
+  const spLv = sp && sp.n >= KEY_MIN_SAMPLES ? heatLevel((sp.bad / sp.n) * 100) : 'na';
+  html += '<div class="kb-row"><button type="button" class="kb-key kb-space' + (statsKey === 'space' ? ' sel' : '') + '" data-k="space" data-lv="' + spLv + '">空格</button></div>';
+  html += '</div>';
+  html += '<div class="kb-legend"><span>错键率</span>' + HEAT_LABELS.map((lab, i) =>
+    '<span class="kb-sw" data-lv="' + i + '"></span><span>' + esc(lab) + '</span>').join('') +
+    '<span class="kb-sw" data-lv="na"></span><span>样本不足</span></div>';
+  html += '<div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div></div>';
+  html += '<div class="card panel"><h3 class="panel-title">手指（按标准指法推断）</h3><div class="fingers">';
+  ranked.concat(rest).forEach((f) => {
+    const bar = f.rate == null
+      ? '<span class="fbar"><i data-lv="na" style="width:0%"></i></span><span class="fv">样本不足</span>'
+      : '<span class="fbar"><i data-lv="' + heatLevel(f.rate) + '" style="width:' + (maxRate > 0 ? Math.max(4, Math.round((f.rate / maxRate) * 100)) : 4) + '%"></i></span><span class="fv">' + pct1(f.rate) + '</span>';
+    html += '<div class="finger"><span class="fn">' + esc(f.name) + '</span>' + bar + '</div>';
+  });
+  html += '</div></div></div>';
+  $('#statsBody').innerHTML = html;
 }

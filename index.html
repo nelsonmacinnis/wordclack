@@ -318,6 +318,39 @@ h3.panel-title { font-size: 14px; margin-bottom: 12px; }
 .cand input[type=text] { padding: 5px 7px; font-size: 13px; }
 .cand-head { background: var(--panel-2); font-weight: 600; }
 
+/* ---------- 节奏与小喇叭 ---------- */
+.setup-note { font-size: 12px; color: var(--muted); margin: -6px 0 12px; }
+.speaker { position: relative; z-index: 3; }
+.speaker.sm { width: 40px; height: 40px; font-size: 18px; }
+
+/* ---------- 统计：手指热力图 ---------- */
+.kb { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 14px; }
+.kb-row { display: flex; gap: 6px; }
+.kb-row.r2 { padding-left: 24px; }
+.kb-row.r3 { padding-left: 52px; }
+.kb-key {
+  width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); font-family: var(--mono);
+  font-weight: 700; font-size: 15px; display: grid; place-items: center; padding: 0;
+}
+.kb-key.kb-space { width: 260px; height: 36px; font-size: 12px; font-weight: 600; }
+.kb-key[data-lv="0"], .kb-sw[data-lv="0"], .fbar i[data-lv="0"] { background: color-mix(in srgb, var(--bad) 8%, var(--panel)); }
+.kb-key[data-lv="1"], .kb-sw[data-lv="1"], .fbar i[data-lv="1"] { background: color-mix(in srgb, var(--bad) 20%, var(--panel)); }
+.kb-key[data-lv="2"], .kb-sw[data-lv="2"], .fbar i[data-lv="2"] { background: color-mix(in srgb, var(--bad) 36%, var(--panel)); }
+.kb-key[data-lv="3"], .kb-sw[data-lv="3"], .fbar i[data-lv="3"] { background: color-mix(in srgb, var(--bad) 55%, var(--panel)); color: #fff; }
+.kb-key[data-lv="4"], .kb-sw[data-lv="4"], .fbar i[data-lv="4"] { background: color-mix(in srgb, var(--bad) 80%, var(--panel)); color: #fff; }
+.kb-key[data-lv="na"], .kb-sw[data-lv="na"] { background: var(--panel-2); color: var(--muted); border-style: dashed; }
+.kb-key.sel { outline: 2px solid var(--brand); outline-offset: 1px; }
+.kb-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.kb-sw { width: 16px; height: 16px; border-radius: 5px; border: 1px solid var(--line); }
+.kb-read { font-size: 13px; padding-top: 10px; border-top: 1px solid var(--line-2); min-height: 22px; }
+.fingers { display: grid; gap: 9px; }
+.finger { display: grid; grid-template-columns: 6.5em 1fr 5.5em; align-items: center; gap: 10px; font-size: 13px; }
+.finger .fn { color: var(--muted); }
+.finger .fbar { height: 10px; border-radius: 5px; background: var(--line-2); overflow: hidden; }
+.finger .fbar i { display: block; height: 100%; border-radius: 5px; }
+.finger .fv { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
 </style>
 </head>
 <body>
@@ -327,6 +360,7 @@ h3.panel-title { font-size: 14px; margin-bottom: 12px; }
     <button class="tab active" data-tab="practice">练习</button>
     <button class="tab" data-tab="library">词库</button>
     <button class="tab" data-tab="wrong">错词本 <span class="badge zero" id="wrongBadge">0</span></button>
+    <button class="tab" data-tab="stats">统计</button>
   </nav>
   <div class="top-right">
     <button class="icon-btn" id="themeBtn" title="切换深浅色">🌗</button>
@@ -368,6 +402,11 @@ h3.panel-title { font-size: 14px; margin-bottom: 12px; }
       <div class="section-head" id="wrongHead"></div>
       <div class="card panel" id="wrongBody"></div>
     </div>
+  </section>
+
+  <!-- 统计 -->
+  <section class="view" id="view-stats">
+    <div id="statsBody"></div>
   </section>
 
 </main>
@@ -431,6 +470,97 @@ const VOICES = [
   { id: 'off', name: '关闭' },
 ];
 const MASTER_STREAK = 2; // 连续答对多少次算掌握
+const PACES = [
+  { id: 'learn', name: '学习', desc: '答对后停下，按 Enter 继续' },
+  { id: 'speed', name: '速度', desc: '答对直接跳下一词' },
+];
+
+/* ---------- 按键统计（只统计英文跟打） ---------- */
+const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
+const KEY_ROWS = [
+  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+  ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
+];
+const FINGERS = [
+  { id: 'lp', name: '左手小指', keys: ['q', 'a', 'z'] },
+  { id: 'lr', name: '左手无名指', keys: ['w', 's', 'x'] },
+  { id: 'lm', name: '左手中指', keys: ['e', 'd', 'c'] },
+  { id: 'li', name: '左手食指', keys: ['r', 'f', 'v', 't', 'g', 'b'] },
+  { id: 'ri', name: '右手食指', keys: ['y', 'h', 'n', 'u', 'j', 'm'] },
+  { id: 'rr', name: '右手无名指', keys: ['i', 'k'] },
+  { id: 'rm', name: '右手中指', keys: ['o', 'l'] },
+  { id: 'rp', name: '右手小指', keys: ['p'] },
+];
+const KEY_FINGER = {};
+FINGERS.forEach((f) => f.keys.forEach((k) => { KEY_FINGER[k] = f.id; }));
+
+function normKey(ch) {
+  if (ch == null) return '';
+  const c = String(ch).toLowerCase();
+  if (c >= 'a' && c <= 'z') return c;
+  if (c === ' ') return 'space';
+  return '';
+}
+function normalizeKeys(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach((k) => {
+    if (k !== 'space' && !/^[a-z]$/.test(k)) return;
+    const v = raw[k];
+    if (!v || typeof v !== 'object') return;
+    const n = Math.max(0, Math.floor(Number(v.n) || 0));
+    const bad = Math.max(0, Math.floor(Number(v.bad) || 0));
+    const miss = Math.max(0, Math.floor(Number(v.miss) || 0));
+    if (n || bad || miss) out[k] = { n: n, bad: bad, miss: miss };
+  });
+  return out;
+}
+function keyRec(k) {
+  const ks = state.keys || (state.keys = {});
+  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0 });
+}
+function recordKey(targetCh, typedCh, hit) {
+  const tk = normKey(targetCh);
+  const ck = normKey(typedCh);
+  if (ck) {
+    const r = keyRec(ck);
+    r.n++;
+    if (!hit) r.bad++;
+    if (session) {
+      session.keyN[ck] = (session.keyN[ck] || 0) + 1;
+      if (!hit) session.keyBad[ck] = (session.keyBad[ck] || 0) + 1;
+    }
+  }
+  if (!hit && tk && tk !== ck) keyRec(tk).miss++;
+}
+function keyTotals() {
+  const ks = state.keys || {};
+  let n = 0, bad = 0, miss = 0, counted = 0;
+  Object.keys(ks).forEach((k) => {
+    const r = ks[k];
+    n += r.n; bad += r.bad; miss += r.miss;
+    if (r.n >= KEY_MIN_SAMPLES) counted++;
+  });
+  return { n: n, bad: bad, miss: miss, counted: counted, rate: n ? (bad / n) * 100 : null };
+}
+function fingerStats() {
+  const ks = state.keys || {};
+  return FINGERS.map((f) => {
+    let n = 0, bad = 0, miss = 0, enough = 0;
+    f.keys.forEach((k) => {
+      const r = ks[k];
+      if (!r || r.n < KEY_MIN_SAMPLES) return;
+      n += r.n; bad += r.bad; miss += r.miss; enough++;
+    });
+    return { id: f.id, name: f.name, n: n, bad: bad, miss: miss, enough: enough, rate: n ? (bad / n) * 100 : null };
+  });
+}
+function autoPlayOnAppear(mode) {
+  if (mode === 'listen') return true;
+  if (mode === 'copy') return state.settings.pace === 'learn';
+  return false;
+}
 
 /* ---------- 状态（localStorage） ---------- */
 const BASE = JSON.parse($('#base-data').textContent);
@@ -440,6 +570,7 @@ const DEFAULT_SETTINGS = {
   bookId: BASE.books[0].id,
   chapterId: BASE.books[0].chapters[0].id,
   mode: 'dictation',
+  pace: 'learn',
   order: 'seq',
   count: 20,
   voice: 'online-us',
@@ -457,6 +588,7 @@ function normalizeState(raw) {
     added: isObj(s.added) ? s.added : {},
     overrides: isObj(s.overrides) ? s.overrides : {},
     progress: isObj(s.progress) ? s.progress : {},
+    keys: normalizeKeys(s.keys),
     daily: isObj(s.daily) ? s.daily : {},
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
@@ -640,6 +772,8 @@ function startSession(scope) {
     activeMs: 0,
     keysOk: 0,
     keysBad: 0,
+    keyN: {},
+    keyBad: {},
     chars: 0,
     hints: 0,
     newlyMastered: 0,
@@ -669,7 +803,7 @@ function beginWord() {
   s.wordStartAt = 0;
   ghost.value = '';
   renderStage();
-  if (s.mode === 'listen') playAudio(s.cur);
+  if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
 }
 
 function elapsedMs() {
@@ -746,11 +880,12 @@ function renderPrompt() {
   const s = session;
   const w = s.cur;
   const revealed = s.state !== 'typing';
+  const speakerSm = '<button type="button" class="speaker sm" id="btnSpeak" title="播放发音（不算提示）">🔊</button>';
   let html = '';
   if (s.mode === 'copy') {
-    html = meaningHtml(w, false) + exampleHtml(w);
+    html = speakerSm + meaningHtml(w, false) + exampleHtml(w);
   } else if (s.mode === 'dictation') {
-    html = meaningHtml(w, true) + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
+    html = speakerSm + meaningHtml(w, true) + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
   } else {
     html = '<button type="button" class="speaker" id="btnSpeak" title="重播发音">🔊</button>';
     html += revealed ? meaningHtml(w, false) + exampleHtml(w) : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>';
@@ -796,7 +931,7 @@ function renderFeedback() {
       '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    el.textContent = s.hinted ? '用了提示，记为待复习' : '正确';
+    el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
   } else {
     el.className = 'feedback';
     el.textContent = '';
@@ -835,6 +970,13 @@ function renderSummary() {
   if (badWords.length) {
     html += '<div class="wrong-list">待复习：' + badWords.slice(0, 12).map((w) => esc(w.w)).join('、') +
       (badWords.length > 12 ? ' 等 ' + badWords.length + ' 词' : '') + '</div>';
+  }
+  const topBad = Object.keys(s.keyBad || {})
+    .sort((a, b) => s.keyBad[b] - s.keyBad[a] || (s.keyN[b] || 0) - (s.keyN[a] || 0))
+    .slice(0, 3);
+  if (topBad.length) {
+    html += '<div class="wrong-list">本轮错键：' +
+      topBad.map((k) => (k === 'space' ? '空格' : k) + ' ' + s.keyBad[k] + ' 次').join('、') + '</div>';
   }
   html += '<div class="acts">' +
     (badWords.length ? '<button type="button" class="btn primary" id="btnSumWrong">练这 ' + badWords.length + ' 个错词</button>' : '') +
@@ -875,13 +1017,13 @@ function finishWord(result) {
   clearTimeout(s.timer);
   if (final === 'ok') {
     s.state = 'reveal';
-    s.timer = setTimeout(nextWord, s.mode === 'copy' ? 140 : 450);
+    if (state.settings.pace === 'speed') s.timer = setTimeout(nextWord, 120);
   } else {
     s.state = 'wait';
   }
   save();
   renderStage();
-  playAudio(w);
+  if (s.mode === 'dictation') playAudio(w);
   renderBadge();
 }
 function nextWord() {
@@ -964,8 +1106,10 @@ ghost.addEventListener('input', (e) => {
     let bad = false;
     for (let j = prev.length; j < v.length; j++) {
       const t = target[j];
-      if (t != null && v[j].toLowerCase() === t.toLowerCase()) s.keysOk++;
+      const hit = t != null && v[j].toLowerCase() === t.toLowerCase();
+      if (hit) s.keysOk++;
       else { s.keysBad++; bad = true; }
+      if (s.mode === 'copy') recordKey(t, v[j], hit);
     }
     markStart();
     if (bad) {
@@ -1010,6 +1154,8 @@ function showTab(tab) {
     renderLibrary();
   } else if (tab === 'wrong') {
     renderWrong();
+  } else if (tab === 'stats') {
+    renderStats();
   }
   renderBadge();
 }
@@ -1033,6 +1179,9 @@ function renderSetup() {
   }).join('') + '</select></label>';
   html += '<div class="mode-cards">' + MODES.map((m) =>
     '<button type="button" class="mode-card' + (m.id === s.mode ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b><small>' + m.desc + '</small></button>').join('') + '</div>';
+  html += '<label class="f"><span>节奏</span><div class="seg" id="setPace">' + PACES.map((p) =>
+    '<button type="button" data-pace="' + p.id + '"' + (p.id === s.pace ? ' class="on"' : '') + '>' + p.name + '</button>').join('') + '</div></label>';
+  html += '<div class="setup-note">' + esc((PACES.find((p) => p.id === s.pace) || PACES[0]).desc) + '</div>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
   html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
@@ -1173,6 +1322,74 @@ function renderWrong() {
   $('#wrongBody').innerHTML = html;
 }
 
+/* ---------- 统计：手指热力图 ---------- */
+let statsKey = '';
+const HEAT_LABELS = ['<3%', '3–4.5%', '4.5–6%', '6–9%', '≥9%'];
+function heatLevel(rate) {
+  if (rate == null) return 'na';
+  return rate < 3 ? 0 : rate < 4.5 ? 1 : rate < 6 ? 2 : rate < 9 ? 3 : 4;
+}
+const keyName = (k) => (k === 'space' ? '空格' : k);
+const pct1 = (v) => v.toFixed(1) + '%';
+function statsRead() {
+  const ks = state.keys || {};
+  if (statsKey) {
+    const r = ks[statsKey];
+    if (!r || !r.n) return keyName(statsKey) + '：还没有击键记录';
+    const f = KEY_FINGER[statsKey];
+    const who = f ? ((FINGERS.find((x) => x.id === f) || {}).name || '') : '拇指';
+    return keyName(statsKey) + ' · ' + who + ' · 击键 ' + r.n + ' 次 · 敲错 ' + r.bad + ' 次 · 错键率 ' + pct1((r.bad / r.n) * 100) +
+      ' · 本该敲它却没敲 ' + r.miss + ' 次' + (r.n < KEY_MIN_SAMPLES ? ' · 样本不足，暂不染色' : '');
+  }
+  const ranked = fingerStats().filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
+  if (!ranked.length) return '还没有够样本的跟打记录。去「练习」选英文跟打，练几轮再回来看。';
+  if (ranked[0].rate <= 0) return '点任意键看明细 · 目前还没有敲错记录';
+  return '点任意键看明细 · 错键率最高的手指：' + ranked[0].name + ' ' + pct1(ranked[0].rate);
+}
+function renderStats() {
+  const ks = state.keys || {};
+  const t = keyTotals();
+  const fs = fingerStats();
+  const ranked = fs.filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
+  const rest = fs.filter((f) => f.rate == null);
+  const maxRate = ranked.length ? ranked[0].rate : 0;
+  let html = '<div class="section-head"><h2>统计</h2>' +
+    '<span class="sub">只统计英文跟打的击键 · 手指按 QWERTY 标准指法推断 · 击键少于 ' + KEY_MIN_SAMPLES + ' 次的键灰显</span>' +
+    '<div class="acts"><button type="button" class="btn" id="btnClearKeys"' + (t.n ? '' : ' disabled') + '>清空按键统计</button></div></div>';
+  html += '<div class="stats-layout"><div class="stats-top">' +
+    '<div class="card kpi"><b>' + t.n + '</b><span>累计击键</span></div>' +
+    '<div class="card kpi"><b>' + t.bad + '</b><span>敲错次数</span></div>' +
+    '<div class="card kpi"><b>' + (t.rate == null ? '—' : pct1(t.rate)) + '</b><span>整体错键率</span></div>' +
+    '<div class="card kpi"><b>' + t.counted + ' / 27</b><span>样本足够的键</span></div></div>';
+  html += '<div class="card panel"><h3 class="panel-title">键盘热力</h3><div class="kb">';
+  KEY_ROWS.forEach((row, i) => {
+    html += '<div class="kb-row r' + (i + 1) + '">';
+    row.forEach((k) => {
+      const r = ks[k];
+      const lv = r && r.n >= KEY_MIN_SAMPLES ? heatLevel((r.bad / r.n) * 100) : 'na';
+      html += '<button type="button" class="kb-key' + (statsKey === k ? ' sel' : '') + '" data-k="' + k + '" data-lv="' + lv + '">' + k + '</button>';
+    });
+    html += '</div>';
+  });
+  const sp = ks.space;
+  const spLv = sp && sp.n >= KEY_MIN_SAMPLES ? heatLevel((sp.bad / sp.n) * 100) : 'na';
+  html += '<div class="kb-row"><button type="button" class="kb-key kb-space' + (statsKey === 'space' ? ' sel' : '') + '" data-k="space" data-lv="' + spLv + '">空格</button></div>';
+  html += '</div>';
+  html += '<div class="kb-legend"><span>错键率</span>' + HEAT_LABELS.map((lab, i) =>
+    '<span class="kb-sw" data-lv="' + i + '"></span><span>' + esc(lab) + '</span>').join('') +
+    '<span class="kb-sw" data-lv="na"></span><span>样本不足</span></div>';
+  html += '<div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div></div>';
+  html += '<div class="card panel"><h3 class="panel-title">手指（按标准指法推断）</h3><div class="fingers">';
+  ranked.concat(rest).forEach((f) => {
+    const bar = f.rate == null
+      ? '<span class="fbar"><i data-lv="na" style="width:0%"></i></span><span class="fv">样本不足</span>'
+      : '<span class="fbar"><i data-lv="' + heatLevel(f.rate) + '" style="width:' + (maxRate > 0 ? Math.max(4, Math.round((f.rate / maxRate) * 100)) : 4) + '%"></i></span><span class="fv">' + pct1(f.rate) + '</span>';
+    html += '<div class="finger"><span class="fn">' + esc(f.name) + '</span>' + bar + '</div>';
+  });
+  html += '</div></div></div>';
+  $('#statsBody').innerHTML = html;
+}
+
 /* ============================================================
  * 打字背单词 · 弹窗 / 词条编辑 / 导入导出
  * 导入统一走「候选词列表 → 人工校对 → 入库」，以后接拍照识别时
@@ -1203,6 +1420,7 @@ function refreshAll() {
   renderBadge();
   if (ui.tab === 'library') renderLibrary();
   if (ui.tab === 'wrong') renderWrong();
+  if (ui.tab === 'stats') renderStats();
   if (ui.tab === 'practice' && !session) renderIdle();
 }
 
@@ -1544,6 +1762,7 @@ function restoreBackup(raw) {
     renderBadge();
     if (ui.tab === 'library') renderLibrary();
     if (ui.tab === 'wrong') renderWrong();
+    if (ui.tab === 'stats') renderStats();
     toast('备份已恢复');
   });
 }
@@ -1632,6 +1851,14 @@ $('#setup').addEventListener('click', (e) => {
     }
     return;
   }
+  const paceBtn = e.target.closest('#setPace button');
+  if (paceBtn) {
+    state.settings.pace = paceBtn.getAttribute('data-pace');
+    save();
+    renderSetup();
+    if (session && session.state !== 'done') { renderStage(); ghost.focus({ preventScroll: true }); }
+    return;
+  }
   if (e.target.closest('#btnStart')) startFromSetup();
 });
 
@@ -1642,7 +1869,10 @@ $('#stage').addEventListener('click', (e) => {
   if (id === 'btnStartBig') startFromSetup();
   else if (id === 'btnAgain') { if (session) startSession(session.scope); }
   else if (id === 'btnQuit') { if (session) endSession(); }
-  else if (id === 'btnSpeak') { if (session) playAudio(session.cur); }
+  else if (id === 'btnSpeak') {
+    if (session) playAudio(session.cur);
+    if (session && session.state !== 'done') ghost.focus({ preventScroll: true });
+  }
   else if (id === 'btnSumWrong') {
     const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
@@ -1778,6 +2008,26 @@ $('#view-wrong').addEventListener('click', (e) => {
     delete state.progress[btn.getAttribute('data-k')];
     save();
     refreshAll();
+  }
+});
+
+/* ---------- 统计 ---------- */
+$('#view-stats').addEventListener('click', (e) => {
+  const key = e.target.closest('.kb-key');
+  if (key) {
+    const k = key.getAttribute('data-k');
+    statsKey = statsKey === k ? '' : k;
+    renderStats();
+    return;
+  }
+  if (e.target.closest('#btnClearKeys')) {
+    confirmDialog('清空全部按键统计？学习进度和词库不会动。', '清空', () => {
+      state.keys = {};
+      statsKey = '';
+      save();
+      renderStats();
+      toast('已清空按键统计');
+    });
   }
 });
 

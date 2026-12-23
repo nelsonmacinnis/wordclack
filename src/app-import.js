@@ -28,6 +28,7 @@ function refreshAll() {
   renderBadge();
   if (ui.tab === 'library') renderLibrary();
   if (ui.tab === 'wrong') renderWrong();
+  if (ui.tab === 'stats') renderStats();
   if (ui.tab === 'practice' && !session) renderIdle();
 }
 
@@ -369,6 +370,7 @@ function restoreBackup(raw) {
     renderBadge();
     if (ui.tab === 'library') renderLibrary();
     if (ui.tab === 'wrong') renderWrong();
+    if (ui.tab === 'stats') renderStats();
     toast('备份已恢复');
   });
 }
