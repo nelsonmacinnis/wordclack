@@ -7,10 +7,26 @@ const inField = () => {
   return !!ae && ae !== ghost && ['INPUT', 'SELECT', 'TEXTAREA'].indexOf(ae.tagName) >= 0;
 };
 
+function restoreTypingFocus() {
+  if (ui.tab === 'practice' && session && session.state !== 'done' && !modalOpen() && !ui.drawerOpen) {
+    ghost.focus({ preventScroll: true });
+  }
+}
+
 /* ---------- 全局键盘 ---------- */
 document.addEventListener('keydown', (e) => {
   if (modalOpen()) {
     if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    return;
+  }
+  if (ui.drawerOpen) {
+    if (e.key === 'Escape') { e.preventDefault(); closeDrawer(true); }
+    return;
+  }
+  if (e.altKey && e.code === 'KeyH') {
+    e.preventDefault();
+    toggleHeatmap();
+    restoreTypingFocus();
     return;
   }
   if (session && session.state !== 'done') {
@@ -18,6 +34,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') { e.preventDefault(); hint(); }
     else if (e.key === 'Enter') { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); giveUp(); }
+    else if (e.key === 'Backspace' || e.key === 'Delete') { session.lastKeyAt = 0; }
     else if (e.altKey && e.code === 'KeyS') { e.preventDefault(); playAudio(session.cur); }
     else if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); playAudio(session.cur); }
     else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ghost.focus({ preventScroll: true });
@@ -29,27 +46,21 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-/* ---------- 弹窗 ---------- */
+/* ---------- 弹窗与设置抽屉 ---------- */
 $('#modalBackdrop').addEventListener('click', (e) => {
   if (e.target === $('#modalBackdrop') || e.target.hasAttribute('data-close')) closeModal();
 });
-
-/* ---------- 顶栏 ---------- */
-$('#tabs').addEventListener('click', (e) => {
-  const b = e.target.closest('.tab');
-  if (b) showTab(b.getAttribute('data-tab'));
+$('#drawerBackdrop').addEventListener('click', (e) => {
+  if (e.target === $('#drawerBackdrop') || e.target.closest('[data-close-drawer]')) {
+    closeDrawer(true);
+    return;
+  }
+  if (e.target.closest('#btnDrawerStart')) {
+    closeDrawer(false);
+    startFromSetup();
+  }
 });
-$('#themeBtn').addEventListener('click', () => {
-  const order = ['auto', 'light', 'dark'];
-  const names = { auto: '跟随系统', light: '浅色', dark: '深色' };
-  state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % order.length];
-  save();
-  applyTheme();
-  toast('外观：' + names[state.settings.theme]);
-});
-
-/* ---------- 练习设置 ---------- */
-$('#setup').addEventListener('change', (e) => {
+$('#drawer').addEventListener('change', (e) => {
   const t = e.target;
   const s = state.settings;
   if (t.id === 'setBook') {
@@ -58,43 +69,146 @@ $('#setup').addEventListener('change', (e) => {
     s.chapterId = b && b.chapters[0] ? b.chapters[0].id : '';
     save();
     renderSetup();
-  } else if (t.id === 'setChapter') { s.chapterId = t.value; save(); }
-  else if (t.id === 'setOrder') { s.order = t.value; save(); }
-  else if (t.id === 'setCount') { s.count = Number(t.value); save(); }
-  else if (t.id === 'setVoice') { s.voice = t.value; save(); }
-  else if (t.id === 'setLen') {
+  } else if (t.id === 'setChapterDrawer') {
+    s.chapterId = t.value;
+    save();
+    renderCtrlBar();
+  } else if (t.id === 'setOrder') {
+    s.order = t.value; save();
+  } else if (t.id === 'setCount') {
+    s.count = Number(t.value); save();
+  } else if (t.id === 'setVoice') {
+    s.voice = t.value; save();
+  } else if (t.id === 'setLen') {
     s.showLen = t.checked;
     save();
     if (session && session.state === 'typing') renderSlots();
   }
   if (!session) renderIdle();
 });
-$('#setup').addEventListener('click', (e) => {
-  const card = e.target.closest('.mode-card');
-  if (card) {
-    state.settings.mode = card.getAttribute('data-mode');
+
+/* ---------- 顶栏 ---------- */
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab');
+  if (b) showTab(b.getAttribute('data-tab'));
+});
+$('#heatmapBtn').addEventListener('click', () => {
+  toggleHeatmap();
+  restoreTypingFocus();
+});
+$('#themeBtn').addEventListener('click', () => {
+  const order = ['auto', 'light', 'dark'];
+  const names = { auto: '跟随系统', light: '浅色', dark: '深色' };
+  state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % order.length];
+  save();
+  applyTheme();
+  toast('外观：' + names[state.settings.theme]);
+  restoreTypingFocus();
+});
+
+/* ---------- 练习顶部胶囊控制条 ---------- */
+$('#ctrlBar').addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.id === 'setChapter') {
+    state.settings.chapterId = t.value;
     save();
-    renderSetup();
+    if (ui.drawerOpen) renderDrawer();
+    if (!session) renderIdle();
+    t.blur();
+    restoreTypingFocus();
+  }
+});
+$('#ctrlBar').addEventListener('click', (e) => {
+  const modeBtn = e.target.closest('#ctrlMode button');
+  if (modeBtn) {
+    state.settings.mode = modeBtn.getAttribute('data-mode');
+    save();
+    renderCtrlBar();
     if (session && session.state !== 'done') {
       session.mode = state.settings.mode;
+      if (session.scope) session.scope.mode = state.settings.mode;
+      session.lastKeyAt = 0;
       renderStage();
-      ghost.focus({ preventScroll: true });
     }
+    restoreTypingFocus();
     return;
   }
   const paceBtn = e.target.closest('#setPace button');
   if (paceBtn) {
     state.settings.pace = paceBtn.getAttribute('data-pace');
     save();
-    renderSetup();
-    if (session && session.state !== 'done') { renderStage(); ghost.focus({ preventScroll: true }); }
+    renderCtrlBar();
+    if (ui.drawerOpen) renderDrawer();
+    if (session && session.state !== 'done') renderStage();
+    restoreTypingFocus();
     return;
   }
-  if (e.target.closest('#btnStart')) startFromSetup();
+  if (e.target.closest('#btnMoreSettings')) {
+    openDrawer();
+    return;
+  }
+  if (e.target.closest('#btnStart')) {
+    startFromSetup();
+  }
 });
+
+/* ---------- 共用热力工具条事件 ---------- */
+function handleHeatControlClick(e, fromPractice) {
+  const styleBtn = e.target.closest('[data-hm-style]');
+  if (styleBtn) {
+    const next = styleBtn.getAttribute('data-hm-style');
+    if (HEATMAP_STYLES.indexOf(next) >= 0) {
+      state.settings.heatmapStyle = next;
+      save();
+      updateHeatToolbars();
+      heatmapSync();
+    }
+    if (fromPractice) restoreTypingFocus();
+    return true;
+  }
+  const metricBtn = e.target.closest('[data-hm-metric]');
+  if (metricBtn) {
+    const next = metricBtn.getAttribute('data-hm-metric');
+    if (HEATMAP_METRICS.indexOf(next) >= 0) {
+      state.settings.heatmapMetric = next;
+      save();
+      updateHeatToolbars();
+      if (ui.tab === 'stats') updateStatsRead();
+      heatmapSync();
+    }
+    if (fromPractice) restoreTypingFocus();
+    return true;
+  }
+  const actBtn = e.target.closest('[data-hm-act]');
+  if (actBtn) {
+    const act = actBtn.getAttribute('data-hm-act');
+    if (act === 'alt') {
+      state.settings.heatmapAlt = !state.settings.heatmapAlt;
+      save();
+      updateHeatToolbars();
+      heatmapSync();
+    } else if (act === 'sound') {
+      state.settings.heatmapSound = !state.settings.heatmapSound;
+      save();
+      updateHeatToolbars();
+      if (state.settings.heatmapSound) playHeatSound(state.settings.heatmapStyle, 'f', true);
+      toast(state.settings.heatmapSound ? '已开启装置微音效' : '已关闭装置微音效');
+    } else if (act === 'close') {
+      toggleHeatmap(false);
+    }
+    if (fromPractice) restoreTypingFocus();
+    return true;
+  }
+  return false;
+}
 
 /* ---------- 练习区 ---------- */
 $('#stage').addEventListener('click', (e) => {
+  if (e.target.closest('#stageHeatDock')) {
+    if (handleHeatControlClick(e, true)) return;
+    restoreTypingFocus();
+    return;
+  }
   const btn = e.target.closest('button');
   const id = btn ? btn.id : '';
   if (id === 'btnStartBig') startFromSetup();
@@ -102,14 +216,14 @@ $('#stage').addEventListener('click', (e) => {
   else if (id === 'btnQuit') { if (session) endSession(); }
   else if (id === 'btnSpeak') {
     if (session) playAudio(session.cur);
-    if (session && session.state !== 'done') ghost.focus({ preventScroll: true });
+    restoreTypingFocus();
   }
   else if (id === 'btnSumWrong') {
     const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
   } else if (id === 'btnSumAgain') startSession(session.scope);
   else if (id === 'btnSumIdle') { session = null; renderIdle(); }
-  else if (session && session.state !== 'done') ghost.focus();
+  else restoreTypingFocus();
 });
 
 /* ---------- 词库 ---------- */
@@ -242,21 +356,28 @@ $('#view-wrong').addEventListener('click', (e) => {
   }
 });
 
-/* ---------- 统计 ---------- */
+/* ---------- 统计画廊 ---------- */
 $('#view-stats').addEventListener('click', (e) => {
-  const key = e.target.closest('.kb-key');
-  if (key) {
-    const k = key.getAttribute('data-k');
-    statsKey = statsKey === k ? '' : k;
-    renderStats();
+  if (handleHeatControlClick(e, false)) return;
+  if (e.target.closest('#btnReplayWave')) {
+    heatmapStartReplay();
+    return;
+  }
+  if (e.target.closest('#btnReopenHeat')) {
+    toggleHeatmap(true);
     return;
   }
   if (e.target.closest('#btnClearKeys')) {
     confirmDialog('清空全部按键统计？学习进度和词库不会动。', '清空', () => {
+      heatmapStopReplay(true);
       state.keys = {};
       statsKey = '';
+      statsHoverKey = '';
+      if (session) { session.lastKeyAt = 0; session.replayLog = []; }
+      lastReplayLog = [];
       save();
       renderStats();
+      heatmapSync();
       toast('已清空按键统计');
     });
   }

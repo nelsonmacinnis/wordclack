@@ -32,9 +32,9 @@ function toast(msg) {
 
 /* ---------- 常量 ---------- */
 const MODES = [
-  { id: 'dictation', name: '中译英默写', desc: '看释义敲英文，背单词主力' },
-  { id: 'listen', name: '听音拼写', desc: '听发音敲单词' },
-  { id: 'copy', name: '英文跟打', desc: '照着敲，练手速，不计记忆' },
+  { id: 'dictation', name: '中译英默写', short: '默写', desc: '看释义敲英文，背单词主力' },
+  { id: 'listen', name: '听音拼写', short: '听写', desc: '听发音敲单词' },
+  { id: 'copy', name: '英文跟打', short: '跟打', desc: '照着敲，练手速，不计记忆' },
 ];
 const ORDERS = [
   { id: 'seq', name: '跳过已掌握' },
@@ -56,25 +56,20 @@ const PACES = [
 ];
 
 /* ---------- 按键统计（只统计英文跟打） ---------- */
-const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
+const KEY_MIN_SAMPLES = 30; // 错键率/耗时视角达标样本门槛
+const KEY_MS_MIN = 30;      // 有效相邻击键间隔下限（ms）
+const KEY_MS_MAX = 1500;    // 有效相邻击键间隔上限（ms）
 const KEY_ROWS = [
   ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
   ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
   ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
 ];
-const FINGERS = [
-  { id: 'lp', name: '左手小指', keys: ['q', 'a', 'z'] },
-  { id: 'lr', name: '左手无名指', keys: ['w', 's', 'x'] },
-  { id: 'lm', name: '左手中指', keys: ['e', 'd', 'c'] },
-  { id: 'li', name: '左手食指', keys: ['r', 'f', 'v', 't', 'g', 'b'] },
-  { id: 'ri', name: '右手食指', keys: ['y', 'h', 'n', 'u', 'j', 'm'] },
-  { id: 'rr', name: '右手无名指', keys: ['i', 'k'] },
-  { id: 'rm', name: '右手中指', keys: ['o', 'l'] },
-  { id: 'rp', name: '右手小指', keys: ['p'] },
-];
-const KEY_FINGER = {};
-FINGERS.forEach((f) => f.keys.forEach((k) => { KEY_FINGER[k] = f.id; }));
+const HEATMAP_STYLES = ['topo', 'halftone', 'flipdot', 'louver', 'sand', 'weave', 'grille'];
+const HEATMAP_METRICS = ['freq', 'rate', 'ms'];
 
+function isValidKey(k) {
+  return k === 'space' || /^[a-z]$/.test(k);
+}
 function normKey(ch) {
   if (ch == null) return '';
   const c = String(ch).toLowerCase();
@@ -82,59 +77,99 @@ function normKey(ch) {
   if (c === ' ') return 'space';
   return '';
 }
+function normalizeConf(raw, selfKey) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach((ck) => {
+    if (!isValidKey(ck) || ck === selfKey) return;
+    const c = Math.max(0, Math.floor(Number(raw[ck]) || 0));
+    if (c > 0) out[ck] = c;
+  });
+  return out;
+}
 function normalizeKeys(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   Object.keys(raw).forEach((k) => {
-    if (k !== 'space' && !/^[a-z]$/.test(k)) return;
+    if (!isValidKey(k)) return;
     const v = raw[k];
     if (!v || typeof v !== 'object') return;
     const n = Math.max(0, Math.floor(Number(v.n) || 0));
     const bad = Math.max(0, Math.floor(Number(v.bad) || 0));
     const miss = Math.max(0, Math.floor(Number(v.miss) || 0));
-    if (n || bad || miss) out[k] = { n: n, bad: bad, miss: miss };
+    const msRaw = Math.max(0, Math.round(Number(v.ms) || 0));
+    const msNRaw = Math.max(0, Math.floor(Number(v.msN) || 0));
+    const hasMs = msRaw > 0 && msNRaw > 0;
+    const conf = normalizeConf(v.conf, k);
+    const hasConf = Object.keys(conf).length > 0;
+    if (n || bad || miss || hasMs || hasConf) {
+      const rec = { n: n, bad: bad, miss: miss, ms: hasMs ? msRaw : 0, msN: hasMs ? msNRaw : 0 };
+      if (hasConf) rec.conf = conf;
+      out[k] = rec;
+    }
   });
   return out;
 }
 function keyRec(k) {
   const ks = state.keys || (state.keys = {});
-  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0 });
+  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0, ms: 0, msN: 0 });
 }
-function recordKey(targetCh, typedCh, hit) {
+function recordKey(targetCh, typedCh, hit, dt) {
   const tk = normKey(targetCh);
   const ck = normKey(typedCh);
   if (ck) {
     const r = keyRec(ck);
     r.n++;
     if (!hit) r.bad++;
+    if (hit && dt >= KEY_MS_MIN && dt <= KEY_MS_MAX) {
+      r.ms = (r.ms || 0) + dt;
+      r.msN = (r.msN || 0) + 1;
+    }
     if (session) {
       session.keyN[ck] = (session.keyN[ck] || 0) + 1;
       if (!hit) session.keyBad[ck] = (session.keyBad[ck] || 0) + 1;
     }
   }
-  if (!hit && tk && tk !== ck) keyRec(tk).miss++;
+  if (!hit && tk && tk !== ck) {
+    const tr = keyRec(tk);
+    tr.miss++;
+    if (ck) {
+      const conf = tr.conf || (tr.conf = {});
+      conf[ck] = (conf[ck] || 0) + 1;
+    }
+  }
+  return ck;
 }
 function keyTotals() {
   const ks = state.keys || {};
   let n = 0, bad = 0, miss = 0, counted = 0;
+  let ms = 0, msN = 0, msCounted = 0;
   Object.keys(ks).forEach((k) => {
     const r = ks[k];
     n += r.n; bad += r.bad; miss += r.miss;
     if (r.n >= KEY_MIN_SAMPLES) counted++;
+    if (r.msN > 0) { ms += r.ms; msN += r.msN; }
+    if (r.msN >= KEY_MIN_SAMPLES) msCounted++;
   });
-  return { n: n, bad: bad, miss: miss, counted: counted, rate: n ? (bad / n) * 100 : null };
+  return {
+    n: n,
+    bad: bad,
+    miss: miss,
+    counted: counted,
+    rate: n ? (bad / n) * 100 : null,
+    ms: ms,
+    msN: msN,
+    msCounted: msCounted,
+    avgMs: msN ? ms / msN : null,
+  };
 }
-function fingerStats() {
-  const ks = state.keys || {};
-  return FINGERS.map((f) => {
-    let n = 0, bad = 0, miss = 0, enough = 0;
-    f.keys.forEach((k) => {
-      const r = ks[k];
-      if (!r || r.n < KEY_MIN_SAMPLES) return;
-      n += r.n; bad += r.bad; miss += r.miss; enough++;
-    });
-    return { id: f.id, name: f.name, n: n, bad: bad, miss: miss, enough: enough, rate: n ? (bad / n) * 100 : null };
-  });
+function topConfusions(r, limit) {
+  if (!r || !r.conf) return [];
+  return Object.keys(r.conf)
+    .filter((k) => r.conf[k] > 0)
+    .sort((a, b) => r.conf[b] - r.conf[a] || a.localeCompare(b))
+    .slice(0, limit || 3)
+    .map((k) => ({ k: k, n: r.conf[k] }));
 }
 function autoPlayOnAppear(mode) {
   if (mode === 'listen') return true;
@@ -156,6 +191,11 @@ const DEFAULT_SETTINGS = {
   voice: 'online-us',
   showLen: true,
   theme: 'auto',
+  heatmapOn: true,
+  heatmapStyle: 'flipdot',
+  heatmapAlt: false,
+  heatmapMetric: 'freq',
+  heatmapSound: false,
 };
 
 function normalizeState(raw) {
@@ -172,6 +212,11 @@ function normalizeState(raw) {
     daily: isObj(s.daily) ? s.daily : {},
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
+  out.settings.heatmapOn = out.settings.heatmapOn !== false;
+  if (HEATMAP_STYLES.indexOf(out.settings.heatmapStyle) < 0) out.settings.heatmapStyle = 'flipdot';
+  out.settings.heatmapAlt = !!out.settings.heatmapAlt;
+  if (HEATMAP_METRICS.indexOf(out.settings.heatmapMetric) < 0) out.settings.heatmapMetric = 'freq';
+  out.settings.heatmapSound = !!out.settings.heatmapSound;
   Object.keys(out.added).forEach((k) => { if (!Array.isArray(out.added[k])) delete out.added[k]; });
   return out;
 }
@@ -303,8 +348,13 @@ function playAudio(w) {
 
 /* ---------- 练习会话 ---------- */
 let session = null;
+let lastReplayLog = [];
 let clockId = 0;
 const ghost = $('#ghost');
+function getReplayLog() {
+  if (session && session.replayLog && session.replayLog.length) return session.replayLog;
+  return lastReplayLog;
+}
 
 function pickWords(scope) {
   if (scope.type === 'words') return scope.words.slice();
@@ -349,11 +399,13 @@ function startSession(scope) {
     hinted: false,
     lastResult: '',
     wordStartAt: 0,
+    lastKeyAt: 0,
     activeMs: 0,
     keysOk: 0,
     keysBad: 0,
     keyN: {},
     keyBad: {},
+    replayLog: [],
     chars: 0,
     hints: 0,
     newlyMastered: 0,
@@ -381,6 +433,7 @@ function beginWord() {
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
+  s.lastKeyAt = 0;
   ghost.value = '';
   renderStage();
   if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
@@ -406,6 +459,12 @@ const matches = (v) => session.cur.v.some((x) => x.toLowerCase() === v.toLowerCa
 function markStart() { if (!session.wordStartAt) session.wordStartAt = Date.now(); }
 
 /* ---------- 渲染练习区 ---------- */
+function syncPracticeChrome() {
+  const shell = $('#practiceShell');
+  if (shell) shell.classList.toggle('is-typing', !!session && session.state === 'typing');
+  syncPracticeHeatDock();
+}
+
 function renderStage() {
   const s = session;
   if (!s) return;
@@ -416,7 +475,9 @@ function renderStage() {
   renderFeedback();
   $('#keys').innerHTML =
     '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
-    '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>';
+    '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' +
+    '<span><kbd>Alt</kbd>+<kbd>H</kbd> 开关热力图</span>';
+  syncPracticeChrome();
 }
 
 function renderHead() {
@@ -506,9 +567,14 @@ function renderFeedback() {
   const s = session;
   const el = $('#feedback');
   if (s.state === 'wait') {
-    el.className = 'feedback bad';
-    el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
-      '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
+    const isHint = s.lastResult === 'hint';
+    el.className = isHint ? 'feedback warn' : 'feedback bad';
+    const msg = s.lastResult === 'skip'
+      ? '不会，已加入错词本'
+      : isHint
+        ? '用了提示，记为待复习'
+        : '拼错了，已加入错词本';
+    el.innerHTML = msg + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
     el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
@@ -531,6 +597,7 @@ function renderIdle() {
     '<h2>' + (c ? esc(c.name) : '还没有可练的章节') + '</h2>' +
     '<p>' + (st ? '共 ' + st.total + ' 词，已掌握 ' + st.mastered + '，待复习 ' + st.wrong : '先去「词库」添加或导入单词') + '</p>' +
     '<button type="button" class="btn primary" id="btnStartBig">开始练习</button>';
+  syncPracticeChrome();
 }
 
 function renderSummary() {
@@ -566,6 +633,7 @@ function renderSummary() {
   $('#keys').classList.add('hidden');
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = html;
+  syncPracticeChrome();
 }
 
 /* ---------- 判分与推进 ---------- */
@@ -655,6 +723,7 @@ function hint() {
   ghost.value = s.typed;
   s.hinted = true;
   s.hints++;
+  s.lastKeyAt = 0;
   markStart();
   renderSlots();
   updateHeadValues();
@@ -663,9 +732,13 @@ function hint() {
 
 /* ---------- 输入 ---------- */
 let composing = false;
-ghost.addEventListener('compositionstart', () => { composing = true; });
+ghost.addEventListener('compositionstart', () => {
+  composing = true;
+  if (session) session.lastKeyAt = 0;
+});
 ghost.addEventListener('compositionend', () => {
   composing = false;
+  if (session) session.lastKeyAt = 0;
   setTimeout(() => {
     ghost.value = session ? session.typed : '';
     toast('检测到中文输入法，请切到英文');
@@ -681,7 +754,9 @@ ghost.addEventListener('input', (e) => {
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
   const prev = s.typed;
+  const now = Date.now();
   if (v.length > prev.length) {
+    const singleAppend = v.length === prev.length + 1 && v.slice(0, prev.length) === prev;
     const target = bestVariant(prev);
     let bad = false;
     for (let j = prev.length; j < v.length; j++) {
@@ -689,7 +764,21 @@ ghost.addEventListener('input', (e) => {
       const hit = t != null && v[j].toLowerCase() === t.toLowerCase();
       if (hit) s.keysOk++;
       else { s.keysBad++; bad = true; }
-      if (s.mode === 'copy') recordKey(t, v[j], hit);
+      const ck = normKey(v[j]);
+      if (s.mode === 'copy') {
+        let dt = 0;
+        if (singleAppend && hit && s.lastKeyAt) {
+          const d = now - s.lastKeyAt;
+          if (d >= KEY_MS_MIN && d <= KEY_MS_MAX) dt = d;
+        }
+        recordKey(t, v[j], hit, dt);
+        if (ck) {
+          s.replayLog.push({ k: ck, hit: !!hit, t: now });
+          lastReplayLog = s.replayLog;
+        }
+        s.lastKeyAt = (singleAppend && hit && ck) ? now : 0;
+      }
+      if (ck && state.settings.heatmapOn) heatmapPulse(ck, hit);
     }
     markStart();
     if (bad) {
@@ -698,6 +787,8 @@ ghost.addEventListener('input', (e) => {
       void el.offsetWidth;
       el.classList.add('shake');
     }
+  } else if (s.mode === 'copy') {
+    s.lastKeyAt = 0;
   }
   s.typed = v;
   renderSlots();
@@ -706,5 +797,6 @@ ghost.addEventListener('input', (e) => {
 });
 ghost.addEventListener('focus', () => $('#focusTip').classList.add('hidden'));
 ghost.addEventListener('blur', () => {
+  if (session) session.lastKeyAt = 0;
   if (session && session.state !== 'done') $('#focusTip').classList.remove('hidden');
 });

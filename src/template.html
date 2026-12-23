@@ -24,15 +24,16 @@
     <button class="tab" data-tab="stats">统计</button>
   </nav>
   <div class="top-right">
-    <button class="icon-btn" id="themeBtn" title="切换深浅色">🌗</button>
+    <button type="button" class="heat-toggle on" id="heatmapBtn" aria-pressed="true" title="开关实时键盘热力图（Alt+H）"><span class="dot"></span><span class="lbl">热力</span></button>
+    <button type="button" class="icon-btn" id="themeBtn" title="切换深浅色">🌗</button>
   </div>
 </header>
 
 <main>
   <!-- 练习 -->
   <section class="view active" id="view-practice">
-    <div class="practice-layout">
-      <aside class="setup card" id="setup"></aside>
+    <div class="practice-shell" id="practiceShell">
+      <div class="ctrl-bar" id="ctrlBar"></div>
       <div class="stage card" id="stage">
         <div class="stage-head" id="stageHead"></div>
         <div class="stage-body" id="stageBody">
@@ -44,6 +45,7 @@
         </div>
         <div class="idle" id="idle"></div>
         <div class="summary hidden" id="summary"></div>
+        <div class="heat-dock hidden" id="stageHeatDock"></div>
         <div class="keys" id="keys"></div>
       </div>
     </div>
@@ -72,6 +74,7 @@
 
 </main>
 
+<div class="drawer-backdrop hidden" id="drawerBackdrop"><aside class="drawer card" id="drawer" role="dialog" aria-label="更多设置"></aside></div>
 <div class="modal-backdrop hidden" id="modalBackdrop"><div class="card modal" id="modal"></div></div>
 <div id="toast"></div>
 

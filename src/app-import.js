@@ -361,6 +361,9 @@ function restoreBackup(raw) {
     const theme = state.settings.theme;
     state = normalizeState(raw);
     state.settings.theme = theme;
+    statsKey = '';
+    statsHoverKey = '';
+    heatmapStopReplay(true);
     session = null;
     clearInterval(clockId);
     save();
@@ -371,6 +374,7 @@ function restoreBackup(raw) {
     if (ui.tab === 'library') renderLibrary();
     if (ui.tab === 'wrong') renderWrong();
     if (ui.tab === 'stats') renderStats();
+    heatmapSync();
     toast('备份已恢复');
   });
 }

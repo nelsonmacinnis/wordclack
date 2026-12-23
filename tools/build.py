@@ -8,7 +8,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
-PARTS = ["app-core.js", "app-ui.js", "app-import.js", "app-events.js"]
+PARTS = ["app-core.js", "app-heatmap.js", "app-ui.js", "app-import.js", "app-events.js"]
 
 
 def main() -> None:
