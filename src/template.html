@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打字背单词</title>
+<!--
+  打字背单词 · 单文件版
+  - 双击本文件即可使用，学习进度保存在浏览器本地（localStorage）。
+  - 基础词库内嵌在下方 <script id="base-data"> 中；你新增/修改的词保存在本地，可在「词库 → 导出」备份。
+  - 源码在 src/ 目录，修改后执行 python3 tools/build.py 重新生成本文件。
+-->
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">⌨️</span><span class="t">打字背单词</span></div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="practice">练习</button>
+    <button class="tab" data-tab="library">词库</button>
+    <button class="tab" data-tab="wrong">错词本 <span class="badge zero" id="wrongBadge">0</span></button>
+  </nav>
+  <div class="top-right">
+    <button class="icon-btn" id="themeBtn" title="切换深浅色">🌗</button>
+  </div>
+</header>
+
+<main>
+  <!-- 练习 -->
+  <section class="view active" id="view-practice">
+    <div class="practice-layout">
+      <aside class="setup card" id="setup"></aside>
+      <div class="stage card" id="stage">
+        <div class="stage-head" id="stageHead"></div>
+        <div class="stage-body" id="stageBody">
+          <div class="prompt" id="prompt"></div>
+          <div class="slots" id="slots"></div>
+          <div class="feedback" id="feedback"></div>
+          <input id="ghost" class="ghost" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="输入单词">
+          <div class="focus-tip hidden" id="focusTip">点击此处继续输入</div>
+        </div>
+        <div class="idle" id="idle"></div>
+        <div class="summary hidden" id="summary"></div>
+        <div class="keys" id="keys"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 词库 -->
+  <section class="view" id="view-library">
+    <div class="lib-layout">
+      <aside class="lib-side card" id="libSide"></aside>
+      <section class="lib-main card" id="libMain"></section>
+    </div>
+  </section>
+
+  <!-- 错词本 -->
+  <section class="view" id="view-wrong">
+    <div class="wrong-layout">
+      <div class="section-head" id="wrongHead"></div>
+      <div class="card panel" id="wrongBody"></div>
+    </div>
+  </section>
+
+</main>
+
+<div class="modal-backdrop hidden" id="modalBackdrop"><div class="card modal" id="modal"></div></div>
+<div id="toast"></div>
+
+<script id="base-data" type="application/json">/*__BASE__*/</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
