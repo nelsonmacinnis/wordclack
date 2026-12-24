@@ -39,6 +39,7 @@ const MODES = [
 ];
 const ORDERS = [
   { id: 'seq', name: '跳过已掌握' },
+  { id: 'due', name: '到期复习优先' },
   { id: 'all', name: '全部重练' },
   { id: 'random', name: '随机' },
   { id: 'weak', name: '只练未掌握' },
@@ -216,6 +217,8 @@ const DEFAULT_SETTINGS = {
   count: 20,
   voice: 'online-us',
   showLen: true,
+  showIpa: true,
+  showEtym: true,
   copyBlindMs: 1500,
   skin: 'solari',
   heatmapOn: true,
@@ -248,6 +251,8 @@ function normalizeState(raw) {
   const cnt = Number(out.settings.count);
   out.settings.count = isNaN(cnt) || cnt < 0 ? 20 : cnt;
   out.settings.showLen = out.settings.showLen !== false;
+  out.settings.showIpa = out.settings.showIpa !== false;
+  out.settings.showEtym = out.settings.showEtym !== false;
   if (SKIN_IDS.indexOf(out.settings.skin) < 0) out.settings.skin = 'solari';
   out.settings.heatmapOn = out.settings.heatmapOn !== false;
   if (HEATMAP_STYLES.indexOf(out.settings.heatmapStyle) < 0) out.settings.heatmapStyle = 'flipdot';
@@ -266,6 +271,7 @@ function normalizeState(raw) {
     p.corrected = num(p.corrected);
     p.q = Math.min(4, num(p.q)); // 自评 1–4，0 = 没评过
     p.qt = num(p.qt);
+    srsNormalizeProgress(p);
   });
   const blind = Number(out.settings.copyBlindMs);
   out.settings.copyBlindMs = isFinite(blind) && blind >= 0
@@ -434,6 +440,16 @@ function masteredFirst(ws) {
 }
 function pickWords(scope) {
   if (scope.type === 'words') return scope.words.slice();
+  if (scope.type === 'due') {
+    let list = dueWords();
+    const n = scope.count != null ? scope.count : state.settings.count;
+    if (n > 0 && list.length > n) list = list.slice(0, n);
+    return list;
+  }
+  if (scope.type === 'weak-keys') {
+    const n = scope.count != null ? scope.count : state.settings.count;
+    return pickWeakKeyWords({ targetKeys: scope.targetKeys, count: n > 0 ? n : 20 });
+  }
   let ws;
   if (scope.type === 'wrong') ws = wrongWords();
   else ws = chapterWords(model.chapters.get(scope.key));
@@ -443,14 +459,20 @@ function pickWords(scope) {
   if (state.settings.pace === 'speed' && order === 'seq') order = 'mastered';
   let list;
   if (scope.type === 'wrong') list = ws.slice();
+  else if (order === 'due') list = orderDueFirst(ws);
   else if (order === 'all') list = ws.slice();
   else if (order === 'random') list = shuffle(ws.slice());
   else if (order === 'weak') list = shuffle(ws.filter((w) => !isMastered(w.k)));
   else if (order === 'mastered') list = masteredFirst(ws);
   else list = ws.filter((w) => !isMastered(w.k));
   if (!list.length) {
-    list = order === 'random' || order === 'weak' ? shuffle(ws.slice()) : ws.slice();
-    scope.note = '这一章已全部掌握，本轮改为全部重练';
+    if (order === 'due') {
+      list = ws.slice().sort((a, b) => (P(a.k).due || Infinity) - (P(b.k).due || Infinity));
+      scope.note = '这一章暂无到期词且已全部掌握，本轮改为按复习时间重练';
+    } else {
+      list = order === 'random' || order === 'weak' ? shuffle(ws.slice()) : ws.slice();
+      scope.note = '这一章已全部掌握，本轮改为全部重练';
+    }
   }
   const n = scope.count != null ? scope.count : state.settings.count;
   if (n > 0 && list.length > n) list = list.slice(0, n);
@@ -484,7 +506,14 @@ function startSession(scope, opts) {
   delete scope.note;
   const words = pickWords(scope);
   if (!words.length) {
-    if (!options.silentAuto) toast(scope.type === 'wrong' ? '错词本是空的' : '这里没有可练的词');
+    const emptyMsg = scope.type === 'wrong'
+      ? '错词本是空的'
+      : scope.type === 'due'
+        ? '当前没有到期的复习词'
+        : scope.type === 'weak-keys'
+          ? '词库中没有匹配目标键位的单词'
+          : '这里没有可练的词';
+    if (!options.silentAuto) toast(emptyMsg);
     if (options.silentAuto) { session = null; renderIdle(); }
     return false;
   }
@@ -525,6 +554,7 @@ function startSession(scope, opts) {
     redoFrom: '',
     redoTyped: '',
     redoDone: false,
+    srsPrev: null,
   };
   $('#idle').classList.add('hidden');
   $('#summary').classList.add('hidden');
@@ -562,11 +592,12 @@ function beginWord(silentAudio) {
   s.state = 'typing';
   s.wordStartAt = 0;
   s.lastKeyAt = 0;
-  // 重打标记每个词开始时清零：重打只属于上一个词
+  // 重打标记与 SRS 快照在每个词开始时清零
   s.redoing = false;
   s.redoFrom = '';
   s.redoTyped = '';
   s.redoDone = false;
+  s.srsPrev = null;
   startBlind(s);
   ghost.value = '';
   skinOnWordChange(s);
@@ -685,19 +716,35 @@ function blankExample(w) {
   return esc(s).replace(/\u0001/g, '<span class="blank">_____</span>');
 }
 
+function promptMetaHtml(s) {
+  const w = s.cur;
+  if (!w) return '';
+  const revealed = s.state !== 'typing';
+  const isCopy = s.mode === 'copy';
+  const copyBlindActive = isCopy && s.state === 'typing' && !!s.blindOn;
+  const showIpa = !!state.settings.showIpa && !!w.ipa && (isCopy || revealed);
+  const showEtym = !!state.settings.showEtym && !!w.etym && (isCopy ? !copyBlindActive : revealed);
+  if (!showIpa && !showEtym) return '';
+  return '<div class="prompt-meta">' +
+    (showIpa ? '<span class="prompt-ipa">' + esc(w.ipa) + '</span>' : '') +
+    (showEtym ? '<span class="prompt-etym"><i>词根</i>' + esc(w.etym) + '</span>' : '') +
+    '</div>';
+}
+
 function renderPrompt() {
   const s = session;
   const w = s.cur;
   const revealed = s.state !== 'typing';
   const speakerSm = '<button type="button" class="speaker sm" id="btnSpeak" title="播放发音（不算提示）">🔊</button>';
+  const meta = promptMetaHtml(s);
   let html = '';
   if (s.mode === 'copy') {
-    html = speakerSm + meaningHtml(w, false) + exampleHtml(w);
+    html = speakerSm + meaningHtml(w, false) + meta + exampleHtml(w);
   } else if (s.mode === 'dictation') {
-    html = speakerSm + meaningHtml(w, true) + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
+    html = speakerSm + meaningHtml(w, true) + meta + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
   } else {
     html = '<button type="button" class="speaker" id="btnSpeak" title="重播发音">🔊</button>';
-    html += revealed ? meaningHtml(w, false) + exampleHtml(w) : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>';
+    html += revealed ? meaningHtml(w, false) + meta + exampleHtml(w) : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>';
   }
   $('#prompt').innerHTML = html;
 }
@@ -850,12 +897,17 @@ function renderSummary() {
   const topBad = Object.keys(s.keyBad || {})
     .sort((a, b) => s.keyBad[b] - s.keyBad[a] || (s.keyN[b] || 0) - (s.keyN[a] || 0))
     .slice(0, 3);
+  const topBadAlpha = Object.keys(s.keyBad || {})
+    .filter((k) => /^[a-z]$/.test(k) && s.keyBad[k] > 0)
+    .sort((a, b) => s.keyBad[b] - s.keyBad[a] || (s.keyN[b] || 0) - (s.keyN[a] || 0))
+    .slice(0, 5);
   if (topBad.length) {
     html += '<div class="wrong-list">本轮错键：' +
       topBad.map((k) => (k === 'space' ? '空格' : k) + ' ' + s.keyBad[k] + ' 次').join('、') + '</div>';
   }
   html += '<div class="acts">' +
     (badWords.length ? '<button type="button" class="btn primary" id="btnSumWrong">练这 ' + badWords.length + ' 个错词</button>' : '') +
+    (topBadAlpha.length ? '<button type="button" class="btn" id="btnSumWeakKeys" data-keys="' + esc(topBadAlpha.join(',')) + '">🎯 针对本轮错键特训</button>' : '') +
     '<button type="button" class="btn' + (badWords.length ? '' : ' primary') + '" id="btnSumAgain">再来一轮</button>' +
     '<button type="button" class="btn" id="btnSumIdle">换个设置</button></div>';
   $('#stageBody').classList.add('hidden');
@@ -880,6 +932,7 @@ function finishWord(result) {
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.n++;
   if (s.mode !== 'copy') {
+    s.srsPrev = { k: w.k, snap: srsSnapshot(state.progress[w.k]), at: now };
     const rec = Object.assign({}, P(w.k));
     if (final === 'ok') {
       rec.c++; rec.s++;
@@ -888,6 +941,7 @@ function finishWord(result) {
     } else {
       rec.w++; rec.s = 0;
     }
+    srsApplyToRecord(rec, s.srsPrev.snap, final === 'ok' ? 3 : 1, now);
     rec.t = now;
     state.progress[w.k] = rec;
   }
@@ -1009,11 +1063,17 @@ function rateWord(q) {
   const item = SELF_RATINGS.find((x) => x.q === q);
   if (!item) return;
   const w = s.cur;
+  const now = Date.now();
   const rec = state.progress[w.k] || (state.progress[w.k] = Object.assign({}, ZERO));
+  if (!s.srsPrev || s.srsPrev.k !== w.k) {
+    s.srsPrev = { k: w.k, snap: srsSnapshot(rec), at: now };
+  }
+  const next = srsApplyToRecord(rec, s.srsPrev.snap, q, now);
   rec.q = q;
-  rec.qt = Date.now();
+  rec.qt = now;
   save();
-  toast('自评：' + item.name);
+  if (typeof renderDueBtn === 'function') renderDueBtn();
+  toast('自评：' + item.name + ' · ' + srsFormatNext(next));
 }
 function continueGroup() {
   const s = session;
@@ -1187,7 +1247,7 @@ ghost.addEventListener('input', (e) => {
         const t = target[j];
         if (t == null || v[j].toLowerCase() !== t.toLowerCase()) bad = true;
       }
-      if (bad) { s.blindOn = false; shakeSlots(); }
+      if (bad) { const wasBlind = s.blindOn; s.blindOn = false; shakeSlots(); if (wasBlind) renderPrompt(); }
     }
     renderSlots();
     renderFeedback();
@@ -1226,8 +1286,10 @@ ghost.addEventListener('input', (e) => {
     markStart();
     skinOnKeystroke(lastCk, !bad, false);
     if (bad) {
+      const wasBlind = s.blindOn;
       s.blindOn = false; // 敲错就把单词重新显示出来（跟打不记记忆，不算提示）
       shakeSlots();
+      if (wasBlind) renderPrompt();
     }
   } else {
     if (s.mode === 'copy') s.lastKeyAt = 0;
