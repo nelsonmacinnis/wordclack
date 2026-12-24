@@ -9,7 +9,17 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 STYLES = ["style.css", "skins.css"]
-PARTS = ["app-core.js", "app-skins.js", "app-heatmap.js", "app-ui.js", "app-import.js", "app-events.js"]
+PARTS = [
+    "app-core.js",
+    "app-skins.js",
+    "app-heatmap.js",
+    "app-poster.js",
+    "app-ui.js",
+    "app-import.js",
+    "app-ocr.js",
+    "app-events.js",
+    "app-passage.js",
+]
 
 
 def main() -> None:
