@@ -50,7 +50,8 @@ function renderSetup() {
     '<button type="button" class="mode-card' + (m.id === s.mode ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b><small>' + m.desc + '</small></button>').join('') + '</div>';
   html += '<label class="f"><span>节奏</span><div class="seg" id="setPace">' + PACES.map((p) =>
     '<button type="button" data-pace="' + p.id + '"' + (p.id === s.pace ? ' class="on"' : '') + '>' + p.name + '</button>').join('') + '</div></label>';
-  html += '<div class="setup-note">' + esc((PACES.find((p) => p.id === s.pace) || PACES[0]).desc) + '</div>';
+  html += '<div class="setup-note">' + esc((PACES.find((p) => p.id === s.pace) || PACES[0]).desc) +
+    (s.pace === 'speed' && s.order === 'seq' ? '<br>速度模式下会先练已掌握的词。' : '') + '</div>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
   html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';

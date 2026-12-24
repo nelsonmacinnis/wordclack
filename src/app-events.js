@@ -114,6 +114,8 @@ $('#stage').addEventListener('click', (e) => {
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
   } else if (id === 'btnSumAgain') startSession(session.scope);
   else if (id === 'btnSumIdle') { session = null; renderIdle(); }
+  else if (id === 'btnGroupGo') continueGroup();
+  else if (id === 'btnGroupQuit') { if (session) endSession(); }
   else if (session && session.state !== 'done') ghost.focus();
 });
 

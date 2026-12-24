@@ -41,6 +41,7 @@ const ORDERS = [
   { id: 'all', name: '全部重练' },
   { id: 'random', name: '随机' },
   { id: 'weak', name: '只练未掌握' },
+  { id: 'mastered', name: '已掌握优先' },
 ];
 const COUNTS = [{ id: 20, name: '20 词' }, { id: 50, name: '50 词' }, { id: 100, name: '100 词' }, { id: 0, name: '全部' }];
 const VOICES = [
@@ -50,6 +51,7 @@ const VOICES = [
   { id: 'off', name: '关闭' },
 ];
 const MASTER_STREAK = 2; // 连续答对多少次算掌握
+const GROUP_SIZE = 20; // 速度模式每多少词停下来给一次小结
 const PACES = [
   { id: 'learn', name: '学习', desc: '答对后停下，按 Enter 继续' },
   { id: 'speed', name: '速度', desc: '答对直接跳下一词' },
@@ -355,18 +357,26 @@ let session = null;
 let clockId = 0;
 const ghost = $('#ghost');
 
+function masteredFirst(ws) {
+  const yes = [], no = [];
+  ws.forEach((w) => (isMastered(w.k) ? yes : no).push(w));
+  return yes.concat(no);
+}
 function pickWords(scope) {
   if (scope.type === 'words') return scope.words.slice();
   let ws;
   if (scope.type === 'wrong') ws = wrongWords();
   else ws = chapterWords(model.chapters.get(scope.key));
   if (!ws.length) return [];
-  const order = scope.order || state.settings.order;
+  let order = scope.order || state.settings.order;
+  // 速度模式练的是手熟：默认的「跳过已掌握」在这里改成「已掌握优先」
+  if (state.settings.pace === 'speed' && order === 'seq') order = 'mastered';
   let list;
   if (scope.type === 'wrong') list = ws.slice();
   else if (order === 'all') list = ws.slice();
   else if (order === 'random') list = shuffle(ws.slice());
   else if (order === 'weak') list = shuffle(ws.filter((w) => !isMastered(w.k)));
+  else if (order === 'mastered') list = masteredFirst(ws);
   else list = ws.filter((w) => !isMastered(w.k));
   if (!list.length) {
     list = order === 'random' || order === 'weak' ? shuffle(ws.slice()) : ws.slice();
@@ -393,6 +403,10 @@ function clearBlind(s) {
 function isBlinded(s) {
   return s.mode === 'copy' && s.state === 'typing' && !!s.blindOn &&
     (s.typed.length > 0 || Date.now() >= s.blindUntil);
+}
+
+function newGroup() {
+  return { n: 0, ok: 0, ms: 0, chars: 0, bestWpm: 0 };
 }
 
 function startSession(scope) {
@@ -428,6 +442,11 @@ function startSession(scope) {
     blindUntil: 0,
     blindOn: false,
     blindTimer: 0,
+    combo: 0,
+    bestCombo: 0,
+    bestWpm: 0,
+    groupNo: 1,
+    group: newGroup(),
   };
   $('#idle').classList.add('hidden');
   $('#summary').classList.add('hidden');
@@ -514,6 +533,7 @@ function renderHead() {
     '<div class="stat"><b id="hAcc">100%</b><span>键位准确率</span></div>' +
     '<div class="stat"><b id="hWpm">0</b><span>WPM</span></div>' +
     '<div class="stat"><b id="hTime">0:00</b><span>用时</span></div>' +
+    '<div class="stat"><b id="hCombo">0</b><span>连击</span></div>' +
     '<div class="stage-actions"><button type="button" class="btn sm" id="btnAgain">重新开始</button>' +
     '<button type="button" class="btn sm" id="btnQuit">结束</button></div>';
   updateHeadValues();
@@ -526,10 +546,12 @@ function updateHeadValues() {
   const ms = elapsedMs();
   const chars = s.chars + (s.state === 'typing' ? s.typed.length : 0);
   const wpm = ms > 1500 ? Math.round((chars / 5) / (ms / 60000)) : 0;
+  if (wpm > s.bestWpm) s.bestWpm = wpm;
   setText('#hProg', Math.min(s.i + 1, s.words.length) + ' / ' + s.words.length);
   setText('#hAcc', acc + '%');
   setText('#hWpm', String(wpm));
   setText('#hTime', fmtTime(ms));
+  setText('#hCombo', String(s.combo));
 }
 
 const meaningHtml = (w, big) =>
@@ -636,6 +658,23 @@ function renderIdle() {
     '<button type="button" class="btn primary" id="btnStartBig">开始练习</button>';
 }
 
+function renderGroup() {
+  const s = session;
+  const g = s.group;
+  const acc = g.n ? Math.round((g.ok / g.n) * 100) : 0;
+  $('#stageBody').classList.add('hidden');
+  $('#keys').classList.add('hidden');
+  $('#summary').classList.remove('hidden');
+  $('#summary').innerHTML =
+    '<h2>第 ' + s.groupNo + ' 组完成</h2><div class="grid">' +
+    '<div class="cell"><b>' + g.n + '</b><span>本组词数</span></div>' +
+    '<div class="cell"><b>' + acc + '%</b><span>一次答对</span></div>' +
+    '<div class="cell"><b>' + g.bestWpm + '</b><span>最高 WPM</span></div>' +
+    '<div class="cell"><b>' + fmtTime(g.ms) + '</b><span>用时</span></div></div>' +
+    '<div class="acts"><button type="button" class="btn primary" id="btnGroupGo">继续（Enter）</button>' +
+    '<button type="button" class="btn" id="btnGroupQuit">结束本轮</button></div>';
+}
+
 function renderSummary() {
   const s = session;
   const total = s.results.length;
@@ -649,6 +688,9 @@ function renderSummary() {
     '<div class="cell"><b>' + acc + '%</b><span>一次答对</span></div>' +
     '<div class="cell"><b>' + wpm + '</b><span>WPM</span></div>' +
     '<div class="cell"><b>' + fmtTime(s.activeMs) + '</b><span>用时</span></div></div>';
+  if (s.bestCombo > 1 || s.bestWpm > 0) {
+    html += '<div class="wrong-list">最高连击 ' + s.bestCombo + ' · 最高 WPM ' + s.bestWpm + '</div>';
+  }
   if (s.newlyMastered) html += '<div class="wrong-list">新增掌握 ' + s.newlyMastered + ' 词</div>';
   if (badWords.length) {
     html += '<div class="wrong-list">待复习：' + badWords.slice(0, 12).map((w) => esc(w.w)).join('、') +
@@ -698,10 +740,33 @@ function finishWord(result) {
   s.results.push({ k: w.k, result: final, ms: spent });
   if (final === 'ok') s.chars += w.w.length;
   s.lastResult = final;
+  // 连击：只有不靠提示一次答对才算
+  if (final === 'ok') { s.combo++; if (s.combo > s.bestCombo) s.bestCombo = s.combo; }
+  else s.combo = 0;
+  // 按组统计，用来做速度模式的每组小结
+  const g = s.group;
+  g.n++;
+  if (final === 'ok') { g.ok++; g.chars += w.w.length; }
+  g.ms += spent;
+  const gwpm = g.ms > 1500 ? Math.round((g.chars / 5) / (g.ms / 60000)) : 0;
+  if (gwpm > g.bestWpm) g.bestWpm = gwpm;
   clearTimeout(s.timer);
   if (final === 'ok') {
     s.state = 'reveal';
-    if (state.settings.pace === 'speed') s.timer = setTimeout(nextWord, 120);
+    if (state.settings.pace === 'speed') {
+      // 速度模式：答对不停顿，直接进下一词；每满一组停下来给个小结
+      save();
+      renderBadge();
+      if (s.mode === 'dictation') playAudio(w);
+      if (g.n >= GROUP_SIZE && s.i + 1 < s.words.length) {
+        s.state = 'group';
+        renderHead();
+        renderGroup();
+        return;
+      }
+      nextWord();
+      return;
+    }
   } else if (s.mode === 'copy') {
     s.state = 'wait'; // 跟打不记记忆，答错不强制重写
   } else {
@@ -772,6 +837,18 @@ function rateWord(q) {
   toast('自评：' + item.name);
 }
 
+function continueGroup() {
+  const s = session;
+  if (!s || s.state !== 'group') return;
+  s.group = newGroup();
+  s.groupNo++;
+  $('#summary').classList.add('hidden');
+  $('#stageBody').classList.remove('hidden');
+  $('#keys').classList.remove('hidden');
+  nextWord();
+  ghost.focus({ preventScroll: true });
+}
+
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
@@ -802,6 +879,7 @@ function quitSession() {
 function submit() {
   const s = session;
   if (!s) return;
+  if (s.state === 'group') { continueGroup(); return; }
   if (s.state === 'rewrite') {
     if (matches(s.typed)) completeRewrite();
     else { shakeSlots(); toast('照着答案打完整，才能进下一词'); }
