@@ -223,6 +223,7 @@ textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-s
 .lib-side-head h3 { font-size: 14px; }
 .book { margin-bottom: 10px; }
 .book-name { font-size: 12px; font-weight: 700; color: var(--muted); padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; letter-spacing: .3px; }
+.book-meta { font-size: 11px; color: var(--muted); padding: 0 8px 4px; font-variant-numeric: tabular-nums; opacity: .85; }
 .chap {
   width: 100%; text-align: left; border: 0; background: transparent; border-radius: 9px;
   padding: 7px 9px; display: flex; align-items: center; gap: 8px; font-size: 13.5px;
@@ -685,6 +686,27 @@ function chapterStat(c) {
   return { total: ws.length, mastered: mastered, wrong: wrong };
 }
 function allWords() { const out = []; model.books.forEach((b) => b.chapters.forEach((c) => out.push.apply(out, chapterWords(c)))); return out; }
+
+/* ---------- 词汇量口径 ----------
+ * 唯一词按词条原样去重（英美拼写变体算一条），和 tools/check_words.mjs 的口径一致；
+ * 重合 = 这个词也出现在别的词表里。 */
+function vocabStats() {
+  const perBook = new Map();
+  const seenIn = new Map();
+  model.books.forEach((b) => {
+    const set = new Set();
+    b.chapters.forEach((c) => c.groups.forEach((g) => g.forEach((w) => { set.add(w.v.join('/').toLowerCase()); })));
+    perBook.set(b.id, set);
+    set.forEach((k) => seenIn.set(k, (seenIn.get(k) || 0) + 1));
+  });
+  const out = { books: new Map(), total: seenIn.size };
+  perBook.forEach((set, id) => {
+    let overlap = 0;
+    set.forEach((k) => { if (seenIn.get(k) > 1) overlap++; });
+    out.books.set(id, { uniq: set.size, overlap: overlap });
+  });
+  return out;
+}
 function wrongWords() { return allWords().filter((w) => isWrong(w.k)).sort((a, b) => P(b.k).t - P(a.k).t); }
 
 /* ---------- 主题 ---------- */
@@ -1217,9 +1239,12 @@ function renderLibrary() {
   if (!book.chapters.some((c) => c.key === ui.libChapter)) ui.libChapter = book.chapters[0] ? book.chapters[0].key : '';
 
   let side = '<div class="lib-side-head"><h3>词库</h3><button type="button" class="btn sm" id="btnNewBook">+ 词表</button></div>';
+  const vs = vocabStats();
   books.forEach((b) => {
+    const vst = vs.books.get(b.id) || { uniq: 0, overlap: 0 };
     side += '<div class="book"><div class="book-name"><span>' + esc(b.name) + '</span>' +
-      (b.base ? '' : '<button type="button" class="link danger" data-act="del-book" data-id="' + esc(b.id) + '">删除</button>') + '</div>';
+      (b.base ? '' : '<button type="button" class="link danger" data-act="del-book" data-id="' + esc(b.id) + '">删除</button>') + '</div>' +
+      '<div class="book-meta">唯一词 ' + vst.uniq + ' · 与其他词表重合 ' + vst.overlap + '</div>';
     b.chapters.forEach((c) => {
       const st = chapterStat(c);
       side += '<button type="button" class="chap' + (c.key === ui.libChapter ? ' on' : '') + '" data-key="' + esc(c.key) + '">' +

@@ -210,6 +210,7 @@ textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-s
 .lib-side-head h3 { font-size: 14px; }
 .book { margin-bottom: 10px; }
 .book-name { font-size: 12px; font-weight: 700; color: var(--muted); padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; letter-spacing: .3px; }
+.book-meta { font-size: 11px; color: var(--muted); padding: 0 8px 4px; font-variant-numeric: tabular-nums; opacity: .85; }
 .chap {
   width: 100%; text-align: left; border: 0; background: transparent; border-radius: 9px;
   padding: 7px 9px; display: flex; align-items: center; gap: 8px; font-size: 13.5px;

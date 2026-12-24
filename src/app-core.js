@@ -265,6 +265,27 @@ function chapterStat(c) {
   return { total: ws.length, mastered: mastered, wrong: wrong };
 }
 function allWords() { const out = []; model.books.forEach((b) => b.chapters.forEach((c) => out.push.apply(out, chapterWords(c)))); return out; }
+
+/* ---------- 词汇量口径 ----------
+ * 唯一词按词条原样去重（英美拼写变体算一条），和 tools/check_words.mjs 的口径一致；
+ * 重合 = 这个词也出现在别的词表里。 */
+function vocabStats() {
+  const perBook = new Map();
+  const seenIn = new Map();
+  model.books.forEach((b) => {
+    const set = new Set();
+    b.chapters.forEach((c) => c.groups.forEach((g) => g.forEach((w) => { set.add(w.v.join('/').toLowerCase()); })));
+    perBook.set(b.id, set);
+    set.forEach((k) => seenIn.set(k, (seenIn.get(k) || 0) + 1));
+  });
+  const out = { books: new Map(), total: seenIn.size };
+  perBook.forEach((set, id) => {
+    let overlap = 0;
+    set.forEach((k) => { if (seenIn.get(k) > 1) overlap++; });
+    out.books.set(id, { uniq: set.size, overlap: overlap });
+  });
+  return out;
+}
 function wrongWords() { return allWords().filter((w) => isWrong(w.k)).sort((a, b) => P(b.k).t - P(a.k).t); }
 
 /* ---------- 主题 ---------- */

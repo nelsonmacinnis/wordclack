@@ -86,9 +86,12 @@ function renderLibrary() {
   if (!book.chapters.some((c) => c.key === ui.libChapter)) ui.libChapter = book.chapters[0] ? book.chapters[0].key : '';
 
   let side = '<div class="lib-side-head"><h3>词库</h3><button type="button" class="btn sm" id="btnNewBook">+ 词表</button></div>';
+  const vs = vocabStats();
   books.forEach((b) => {
+    const vst = vs.books.get(b.id) || { uniq: 0, overlap: 0 };
     side += '<div class="book"><div class="book-name"><span>' + esc(b.name) + '</span>' +
-      (b.base ? '' : '<button type="button" class="link danger" data-act="del-book" data-id="' + esc(b.id) + '">删除</button>') + '</div>';
+      (b.base ? '' : '<button type="button" class="link danger" data-act="del-book" data-id="' + esc(b.id) + '">删除</button>') + '</div>' +
+      '<div class="book-meta">唯一词 ' + vst.uniq + ' · 与其他词表重合 ' + vst.overlap + '</div>';
     b.chapters.forEach((c) => {
       const st = chapterStat(c);
       side += '<button type="button" class="chap' + (c.key === ui.libChapter ? ' on' : '') + '" data-key="' + esc(c.key) + '">' +
