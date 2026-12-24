@@ -370,7 +370,9 @@ function chapterLabelForSkin(s) {
   if (s && s.scope && s.scope.type === 'wrong') return '错词本专项';
   if (s && s.scope && s.scope.type === 'words') return '本轮错词复练';
   const c = model.chapters.get(chapKey);
-  return c ? c.name : '未选章节';
+  if (!c) return '未选章节';
+  const b = model.books.find((x) => x.id === chapKey.split('/')[0]);
+  return (b && model.books.length > 1) ? (b.name + ' · ' + c.name) : c.name;
 }
 
 function modeMetaForSkin(s) {
