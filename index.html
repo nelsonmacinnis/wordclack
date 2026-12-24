@@ -900,9 +900,11 @@ function renderStage() {
   renderPrompt();
   renderSlots();
   renderFeedback();
-  $('#keys').innerHTML =
-    '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
-    '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>';
+  $('#keys').innerHTML = s.state === 'rewrite'
+    ? '<span><kbd>Tab</kbd> 填一个字母</span><span>照着答案打对才进下一词</span>' +
+      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>'
+    : '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
+      '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>';
 }
 
 function renderHead() {
@@ -974,6 +976,11 @@ function renderSlots() {
     if (s.state === 'wait') {
       if (t == null) continue;
       cls = 'answer'; ch = t;
+    } else if (s.state === 'rewrite') {
+      if (t == null) continue;
+      if (c == null) { cls = 'answer'; ch = t; }
+      else if (c.toLowerCase() === t.toLowerCase()) { cls = 'ok'; ch = t; }
+      else { cls = 'bad'; ch = c; }
     } else if (c == null) {
       cls = 'todo';
       ch = mode === 'copy' ? t : (showLen ? (t === ' ' ? ' ' : '_') : (t === ' ' ? ' ' : ''));
@@ -983,9 +990,9 @@ function renderSlots() {
       cls = 'bad'; ch = mode === 'copy' ? (t == null ? c : t) : c;
     }
     html += '<span class="ch ' + cls + (ch === ' ' ? ' sp' : '') + '">' + (ch === ' ' ? '&nbsp;' : esc(ch)) + '</span>';
-    if (s.state === 'typing' && i === s.typed.length - 1) html += '<span class="caret"></span>';
+    if ((s.state === 'typing' || s.state === 'rewrite') && i === s.typed.length - 1) html += '<span class="caret"></span>';
   }
-  if (s.state === 'typing' && s.typed.length === 0) html = '<span class="caret"></span>' + html;
+  if ((s.state === 'typing' || s.state === 'rewrite') && s.typed.length === 0) html = '<span class="caret"></span>' + html;
   $('#slots').innerHTML = html;
 }
 
@@ -996,6 +1003,10 @@ function renderFeedback() {
     el.className = 'feedback bad';
     el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
       '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
+  } else if (s.state === 'rewrite') {
+    el.className = 'feedback bad';
+    el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
+      '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
     el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
@@ -1089,14 +1100,39 @@ function finishWord(result) {
   if (final === 'ok') {
     s.state = 'reveal';
     if (state.settings.pace === 'speed') s.timer = setTimeout(nextWord, 120);
+  } else if (s.mode === 'copy') {
+    s.state = 'wait'; // 跟打不记记忆，答错不强制重写
   } else {
-    s.state = 'wait';
+    // 答错 / 不会：显示答案，要求照着打对一遍才进下一词
+    s.state = 'rewrite';
+    s.typed = '';
+    ghost.value = '';
   }
   save();
   renderStage();
   if (s.mode === 'dictation') playAudio(w);
   renderBadge();
 }
+/* 纠正重写完成：打对了才进下一词。这次错误照旧记在错词本里，不抵消，
+ * 只在进度里留一个「当场纠正」计数，方便以后统计错误有没有被当场纠正。 */
+function completeRewrite() {
+  const s = session;
+  if (!s || s.state !== 'rewrite') return;
+  const w = s.cur;
+  const rec = state.progress[w.k];
+  if (rec) rec.corrected = (rec.corrected || 0) + 1;
+  const last = s.results[s.results.length - 1];
+  if (last && last.k === w.k) last.corrected = true;
+  save();
+  nextWord();
+}
+function shakeSlots() {
+  const el = $('#slots');
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
@@ -1127,6 +1163,11 @@ function quitSession() {
 function submit() {
   const s = session;
   if (!s) return;
+  if (s.state === 'rewrite') {
+    if (matches(s.typed)) completeRewrite();
+    else { shakeSlots(); toast('照着答案打完整，才能进下一词'); }
+    return;
+  }
   if (s.state === 'wait' || s.state === 'reveal') { nextWord(); return; }
   if (s.state !== 'typing') return;
   if (!s.typed) { finishWord('skip'); return; }
@@ -1137,16 +1178,23 @@ function giveUp() {
   if (!s) return;
   if (s.state === 'typing') finishWord('skip');
   else if (s.state === 'wait' || s.state === 'reveal') nextWord();
+  else if (s.state === 'rewrite') { shakeSlots(); toast('照着答案打一遍才能继续'); }
 }
 function hint() {
   const s = session;
-  if (!s || s.state !== 'typing') return;
+  if (!s || (s.state !== 'typing' && s.state !== 'rewrite')) return;
   const t = s.typed;
   const target = bestVariant(t);
   let i = 0;
   while (i < t.length && i < target.length && t[i].toLowerCase() === target[i].toLowerCase()) i++;
   s.typed = target.slice(0, Math.min(i + 1, target.length));
   ghost.value = s.typed;
+  if (s.state === 'rewrite') {
+    // 答案本来就显示着，Tab 只是帮一个字一个字地填
+    renderSlots();
+    if (matches(s.typed)) completeRewrite();
+    return;
+  }
   s.hinted = true;
   s.hints++;
   markStart();
@@ -1169,11 +1217,18 @@ ghost.addEventListener('input', (e) => {
   const s = session;
   if (!s || s.state === 'done') { ghost.value = ''; return; }
   if (composing || e.isComposing) return;
-  if (s.state !== 'typing') { ghost.value = s.typed; return; }
+  if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
+  if (s.state === 'rewrite') {
+    // 纠正重写：不记击键统计，也不影响本词已经落库的判分
+    s.typed = v;
+    renderSlots();
+    if (matches(v)) completeRewrite();
+    return;
+  }
   const prev = s.typed;
   if (v.length > prev.length) {
     const target = bestVariant(prev);
@@ -1188,10 +1243,7 @@ ghost.addEventListener('input', (e) => {
     markStart();
     if (bad) {
       s.blindOn = false; // 敲错就把单词重新显示出来（跟打不记记忆，不算提示）
-      const el = $('#slots');
-      el.classList.remove('shake');
-      void el.offsetWidth;
-      el.classList.add('shake');
+      shakeSlots();
     }
   }
   s.typed = v;
