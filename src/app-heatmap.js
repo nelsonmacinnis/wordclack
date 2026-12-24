@@ -1147,13 +1147,14 @@ function hmDrawKeySolari(ctx, k) {
   const bh = Math.round(k.bh);
   const active = k.isHot || k.isSel || k.isHov;
   const amber = [245, 196, 0];
+  const outerAmber = k.pal.isLight ? [196, 132, 0] : amber;
   const rimCol = active ? rgbaStr(amber, k.isSel ? 0.96 : 0.78) : (k.pal.isLight ? 'rgba(24,26,30,0.52)' : 'rgba(255,255,255,0.18)');
   const textCol = active ? '#ffd428' : '#efeae0';
   const fontMono = '700 ' + (k.isSpace ? Math.round(k.fs * 0.7) : k.fs) + 'px "SF Mono", ui-monospace, Menlo, monospace';
 
   if (k.isSel || k.isHov) {
     hmPathRoundRect(ctx, bx - 3, by - 3, bw + 6, bh + 6, 4);
-    ctx.strokeStyle = rgbaStr(amber, k.isSel ? 0.95 : 0.55);
+    ctx.strokeStyle = rgbaStr(outerAmber, k.isSel ? 0.95 : (k.pal.isLight ? 0.68 : 0.55));
     ctx.lineWidth = k.isSel ? 1.5 : 1;
     ctx.stroke();
   }
@@ -1170,9 +1171,11 @@ function hmDrawKeySolari(ctx, k) {
     ctx.strokeStyle = rimCol;
     ctx.lineWidth = active ? 1.25 : 0.9;
     ctx.stroke();
-    /* 航空航路外延十字方位标 */
+    /* 航空航路外延十字方位标（适配浅底反转模式，避免浅色线隐身） */
     const ext = 3.5;
-    ctx.strokeStyle = active ? rgbaStr(amber, 0.78) : 'rgba(239,234,224,0.28)';
+    ctx.strokeStyle = active
+      ? rgbaStr(outerAmber, k.pal.isLight ? 0.9 : 0.78)
+      : (k.pal.isLight ? 'rgba(28,31,36,0.48)' : 'rgba(239,234,224,0.28)');
     ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.moveTo(k.px, by - ext); ctx.lineTo(k.px, by);
@@ -1330,7 +1333,9 @@ function hmDrawKeySolari(ctx, k) {
 
   if (k.isHome) {
     ctx.fillStyle = active ? '#ffd428' : 'rgba(239,234,224,0.55)';
-    ctx.fillRect(Math.round(k.px - 4), by + bh - 3.2, 8, 1.3);
+    /* 网点纸底部有针打齿孔（by+bh-2.8），定位杠上移避让 */
+    const homeY = k.style === 'halftone' ? by + bh - 4.8 : by + bh - 3.2;
+    ctx.fillRect(Math.round(k.px - 4), homeY, 8, 1.3);
   }
 }
 
@@ -1508,10 +1513,10 @@ function hmDrawKeyKyoto(ctx, k) {
   const active = k.isHot || k.isSel || k.isHov;
   const serifFont = '600 ' + (k.isSpace ? Math.round(k.fs * 0.74) : Math.round(k.fs * 1.08)) + 'px Georgia, "Times New Roman", "Songti SC", serif';
 
-  if (k.isSel) {
-    /* 选中态统一加盖手工双线朱红印框 */
-    ctx.strokeStyle = rgbCss(vermilion);
-    ctx.lineWidth = 1.4;
+  if (k.isSel || k.isHov) {
+    /* 选中态加盖朱红印框，悬停态提供轻朱红细外框（确保热键悬停也有明确反馈） */
+    ctx.strokeStyle = k.isSel ? rgbCss(vermilion) : rgbaStr(vermilion, 0.54);
+    ctx.lineWidth = k.isSel ? 1.4 : 0.95;
     ctx.strokeRect(bx - 2.5, by - 2.5, bw + 5, bh + 5);
   }
 
@@ -1844,9 +1849,9 @@ function hmDrawKeyNomos(ctx, k) {
     ctx.fillText(k.isSpace ? 'CAL · SPACE' : k.label, k.px, k.py + 0.5);
   }
 
-  if (k.isSel) {
-    ctx.strokeStyle = rgbCss(blue);
-    ctx.lineWidth = 1.4;
+  if (k.isSel || k.isHov) {
+    ctx.strokeStyle = k.isSel ? rgbCss(blue) : rgbaStr(blue, 0.54);
+    ctx.lineWidth = k.isSel ? 1.4 : 0.95;
     if (!k.isSpace && (k.style === 'topo' || k.style === 'halftone' || k.style === 'sand' || k.style === 'grille')) {
       ctx.beginPath();
       ctx.arc(k.px, k.py, r + 3.5, 0, Math.PI * 2);
@@ -2012,10 +2017,14 @@ function hmDrawKeyLeica(ctx, k) {
     ctx.fillText(k.isSpace ? '◆  SPACE  ◆' : k.label, k.px, k.py + 0.5);
   }
 
-  /* 选中高亮整框 */
+  /* 选中高亮整框 & 悬停外框（暗房模式下严格仅用安全红光色） */
   if (k.isSel && k.style !== 'flipdot') {
     ctx.strokeStyle = rgbCss(dotRgb);
     ctx.lineWidth = 1.4;
+    ctx.strokeRect(bx - 2.5, by - 2.5, bw + 5, bh + 5);
+  } else if (k.isHov && !k.isSel) {
+    ctx.strokeStyle = rgbaStr(frameRgb, safe ? 0.62 : 0.52);
+    ctx.lineWidth = 0.95;
     ctx.strokeRect(bx - 2.5, by - 2.5, bw + 5, bh + 5);
   }
   /* 热态/选中点亮标志性徕卡小红点（附暗圈保锐度） */
@@ -2389,12 +2398,19 @@ function hmDrawKeySwiss(ctx, k) {
   ctx.fillText(k.isSpace ? 'SPACE' : k.label, Math.round(k.px + (k.style === 'louver' && !k.isSpace ? 2 : 0)), Math.round(k.py + 0.8));
 
   if (k.isSel && !k.isSpace) {
+    /* 将构成主义序号标放到左上外缘微标签位，避免与 weave/louver/grille 内部几何元素重叠 */
     ctx.save();
-    ctx.font = '700 7px "SF Mono", ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = textCol;
-    ctx.fillText(String(k.index + 1).padStart(2, '0'), bx + 2.5, by + 1.8);
+    const tagW = 13;
+    const tagH = 8.5;
+    const tagX = bx;
+    const tagY = by - tagH - 1;
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(tagX, tagY, tagW, tagH);
+    ctx.font = '700 6.5px "SF Mono", ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgbCss(k.pal.bgRgb);
+    ctx.fillText(String(k.index + 1).padStart(2, '0'), tagX + tagW * 0.5, tagY + tagH * 0.5 + 0.3);
     ctx.restore();
   }
   if (k.isHome) {
