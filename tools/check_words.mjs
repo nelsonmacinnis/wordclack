@@ -6,7 +6,8 @@
  *   默认目录是 data/books；传别的目录可以校验别处的导入文件。
  *
  * 断言：
- *   1. src/base.json 每条词是 5 元组 [id, 单词, 词性, 释义, 例句]，id 全库唯一
+ *   1. src/base.json 每条词是 5 元组 [id, 单词, 词性, 释义, 例句]，id 全库唯一；
+ *      也接受 7 元组 [id, 单词, 词性, 释义, 例句, 音标, 词源]，第 6 / 7 项必须是字符串
  *   2. 每条词都有单词和释义
  *   3. 单词里的 / 只能是合法拼写变体（拆开后每段都非空）
  *   3b. 唯一词按词条原样去重（英美拼写变体算一条），并统计每本词书与其他词表的重合数
@@ -57,9 +58,15 @@ let totalEntries = 0;
         entries++;
         totalEntries++;
         const where = b.id + '/' + c.id;
-        if (!Array.isArray(t) || t.length !== 5) {
-          fail(where + '：词条不是 5 元组：' + JSON.stringify(t).slice(0, 80));
+        if (!Array.isArray(t) || (t.length !== 5 && t.length !== 7)) {
+          fail(where + '：词条不是 5 或 7 元组：' + JSON.stringify(t).slice(0, 80));
           return;
+        }
+        // 可选的第 6 / 7 项（音标、词源）只能是字符串，5 元组不带这两项
+        for (let i = 5; i < t.length; i++) {
+          if (typeof t[i] !== 'string') {
+            fail(where + ' #' + t[0] + '：第 ' + (i + 1) + ' 项不是字符串：' + JSON.stringify(t[i]));
+          }
         }
         const id = t[0], word = t[1], meaning = t[3];
         if (!Number.isInteger(id)) fail(where + '：id 不是整数：' + id);
