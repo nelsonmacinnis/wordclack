@@ -1065,39 +1065,62 @@ HeatmapView.prototype.renderGrille = function (ctx, w, h, peaks, pal) {
   }
 };
 
-/* ---------- 极简瑞士键位定位标记 ---------- */
+/* ---------- 清晰高对比键位字母标记（自适应大字号 + 动态底晕保护） ---------- */
 HeatmapView.prototype.renderOverlay = function (ctx, w, h, style, pal, peaks) {
-  const baseAlpha = this.tab === 'stats' ? (pal.oneBit ? 0.85 : 0.38) : (pal.oneBit ? 0.65 : 0.24);
-  const fontSize = this.tab === 'stats' ? 10.5 : 9.5;
+  const isStats = this.tab === 'stats';
+  const baseAlpha = isStats ? (pal.oneBit ? 0.98 : 0.86) : (pal.oneBit ? 0.96 : 0.82);
+  const keyFontSize = isStats
+    ? Math.round(Math.max(19, Math.min(25, Math.min(w * 0.026, h * 0.072))))
+    : Math.round(Math.max(16, Math.min(21, Math.min(w * 0.027, h * 0.092))));
+  const spaceFontSize = Math.max(12, Math.round(keyFontSize * 0.72));
+  const keyFont = '700 ' + keyFontSize + 'px "SF Mono", ui-monospace, Menlo, monospace';
+  const spaceFont = '700 ' + spaceFontSize + 'px "SF Mono", ui-monospace, Menlo, monospace';
+  const coldHalo = Math.max(3.6, Math.round(keyFontSize * 0.24 * 10) / 10);
+  const hotHalo = Math.max(5.4, Math.round(keyFontSize * 0.36 * 10) / 10);
+  const isSafelight = typeof isLeicaSafelight === 'function' && isLeicaSafelight();
+  const hotLabelRgb = pal.oneBit
+    ? pal.label
+    : isSafelight
+      ? [255, 168, 150]
+      : (pal.isLight ? [12, 14, 18] : [255, 255, 255]);
 
   ctx.save();
-  ctx.font = '700 ' + fontSize + 'px "SF Mono", ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
 
   for (let i = 0; i < HM_KEYS.length; i++) {
     const km = HM_KEYS[i];
     const px = km.x * w;
     const py = km.y * h;
-    const isSel = this.tab === 'stats' && this.selectedKey === km.k;
-    const isHov = this.tab === 'stats' && this.hoverKey === km.k;
+    const isSel = isStats && this.selectedKey === km.k;
+    const isHov = isStats && this.hoverKey === km.k;
     const boost = this.boosts[km.k] || 0;
+    const fieldVal = this.sampleField(km.x, km.y, peaks, false);
+    const isHot = fieldVal > 0.28 || boost > 0.12 || isSel || isHov;
 
     if (isSel || isHov) {
-      const bw = km.k === 'space' ? w * 0.44 : Math.max(24, w * 0.052);
-      const bh = km.k === 'space' ? Math.max(18, h * 0.13) : Math.max(22, h * 0.16);
-      ctx.strokeStyle = isSel ? pal.focus : rgbaStr(pal.label, 0.6);
-      ctx.lineWidth = isSel ? 1.6 : 1;
+      const bw = km.k === 'space' ? w * 0.44 : Math.max(30, w * 0.060);
+      const bh = km.k === 'space' ? Math.max(22, h * 0.15) : Math.max(28, h * 0.19);
+      ctx.strokeStyle = isSel ? pal.focus : rgbaStr(pal.label, 0.78);
+      ctx.lineWidth = isSel ? 1.8 : 1.1;
       ctx.strokeRect(px - bw * 0.5, py - bh * 0.5, bw, bh);
     }
 
-    const alpha = clamp01(baseAlpha + boost * 0.6 + (isSel || isHov ? 0.55 : 0));
-    const onBrightFlip = style === 'flipdot' && this.sampleField(km.x, km.y, peaks, false) > 0.38;
-    const onOneBitHot = pal.oneBit && this.sampleField(km.x, km.y, peaks, false) > 0.42;
-    if (onBrightFlip || onOneBitHot) {
-      ctx.fillStyle = rgbaStr(pal.brightTextOnFlip, Math.max(0.72, alpha));
+    ctx.font = km.k === 'space' ? spaceFont : keyFont;
+    const alpha = clamp01(baseAlpha + Math.min(0.18, fieldVal * 0.24) + boost * 0.25 + (isSel || isHov ? 0.20 : 0));
+
+    // 热区自动加宽背景色保护晕边并提亮前景字色，避免高密度圆片/光栅纹理吃掉字母轮廓
+    ctx.lineWidth = isHot ? hotHalo : coldHalo;
+    ctx.strokeStyle = rgbaStr(pal.bgRgb, pal.oneBit ? 1 : (isHot ? 0.96 : 0.88));
+    ctx.strokeText(km.label, px, py);
+    if (pal.oneBit) {
+      ctx.fillStyle = rgbCss(pal.label);
+    } else if (isHot) {
+      ctx.fillStyle = rgbaStr(hotLabelRgb, Math.max(0.96, alpha));
     } else {
-      ctx.fillStyle = pal.oneBit ? rgbCss(pal.label) : rgbaStr(pal.label, alpha);
+      ctx.fillStyle = rgbaStr(pal.label, alpha);
     }
     ctx.fillText(km.label, px, py);
   }
