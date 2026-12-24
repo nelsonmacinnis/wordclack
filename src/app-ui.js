@@ -32,6 +32,9 @@ function showTab(tab) {
     if (ui.drawerOpen) closeDrawer(false);
     nagraStop();
   }
+  if (tab !== 'passage' && typeof cleanupPassage === 'function') {
+    cleanupPassage();
+  }
   $$('.tab').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + tab));
   if (tab === 'practice') {
@@ -474,6 +477,20 @@ function bindStatsCanvasPointer(canvas) {
   });
 }
 
+function mountStatsPoster() {
+  if (typeof renderDailyCharts !== 'function') return;
+  const host = $('#statsBody');
+  if (!host) return;
+  let posterHost = $('#statsPosterHost', host);
+  if (!posterHost) {
+    posterHost = document.createElement('div');
+    posterHost.id = 'statsPosterHost';
+    posterHost.style.marginTop = '18px';
+    host.appendChild(posterHost);
+  }
+  renderDailyCharts(posterHost);
+}
+
 function renderStats() {
   const ks = state.keys || {};
   const t = keyTotals();
@@ -498,6 +515,7 @@ function renderStats() {
       '</div><div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div></div>';
     $('#statsBody').innerHTML = html;
     heatmapSync();
+    mountStatsPoster();
     return;
   }
 
@@ -510,6 +528,7 @@ function renderStats() {
     if (repBtn) repBtn.textContent = heatmapIsReplaying() ? '■ 停止回放' : '▶ 回放本轮热浪';
     updateStatsRead();
     heatmapSync();
+    mountStatsPoster();
     return;
   }
 
@@ -523,4 +542,5 @@ function renderStats() {
   heatmapMount('stats', cv);
   bindStatsCanvasPointer(cv);
   heatmapSync();
+  mountStatsPoster();
 }
