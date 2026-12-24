@@ -483,6 +483,11 @@ function beginWord() {
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
+  // 重打标记每个词开始时清零：重打只属于上一个词
+  s.redoing = false;
+  s.redoFrom = '';
+  s.redoTyped = '';
+  s.redoDone = false;
   startBlind(s);
   ghost.value = '';
   renderStage();
@@ -630,13 +635,18 @@ function renderFeedback() {
     : '拼错了，已加入错词本';
   if (s.state === 'wait') {
     el.className = 'feedback bad';
-    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>' +
+      (s.redoDone ? '已重打一遍，按 Enter 继续' : '按 Enter 继续');
   } else if (s.state === 'rewrite') {
     el.className = 'feedback bad';
     el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+    el.textContent = (s.redoDone ? '重打完成' : (s.hinted ? '用了提示，记为待复习' : '正确')) +
+      (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+  } else if (s.redoing) {
+    el.className = 'feedback';
+    el.textContent = '不看答案，再打一遍 · Esc 回到刚才';
   } else if (s.mode === 'copy' && s.blindOn && s.typed === '') {
     el.className = 'feedback';
     el.textContent = Date.now() < s.blindUntil ? '先记住它，马上就会消失' : '凭记忆敲，敲错会重新显示';
@@ -810,15 +820,50 @@ function redoWord() {
   const s = session;
   if (!canBindTextKeys(s)) return;
   clearTimeout(s.timer);
+  // 重打只是把刚才那个词再打一遍：记下从哪个停顿态来的、原先打了什么，
+  // 期间不判分、不记击键统计；打完回到原来的停顿态，Esc 则放弃重打。
+  s.redoing = true;
+  s.redoFrom = s.state;
+  s.redoTyped = s.typed;
+  s.redoDone = false;
   s.state = 'typing';
   s.typed = '';
-  s.hinted = false;
   s.wordStartAt = 0;
   startBlind(s);
   ghost.value = '';
   renderStage();
   ghost.focus({ preventScroll: true });
   toast('不看答案，再打一遍');
+}
+/* 重打完成：不写进度、不进结果、不算连击、不进本组统计，只回到原来的停顿态。
+ * 速度模式本来就不停顿，重打对了就直接推进。 */
+function finishRedo() {
+  const s = session;
+  if (!s || !s.redoing) return;
+  s.redoing = false;
+  s.redoDone = true;
+  s.wordStartAt = 0;
+  clearBlind(s);
+  if (state.settings.pace === 'speed') {
+    save();
+    advance();
+    return;
+  }
+  s.state = s.redoFrom || 'reveal';
+  ghost.value = s.typed;
+  renderStage();
+}
+/* 放弃重打：回到原来的停顿态，原先打的内容原样恢复。 */
+function cancelRedo() {
+  const s = session;
+  if (!s || !s.redoing) return;
+  s.redoing = false;
+  clearBlind(s);
+  s.state = s.redoFrom || 'reveal';
+  s.typed = s.redoTyped;
+  ghost.value = s.typed;
+  renderStage();
+  toast('已回到刚才');
 }
 function rateWord(q) {
   const s = session;
@@ -891,6 +936,11 @@ function submit() {
   const s = session;
   if (!s) return;
   if (s.state === 'group') { continueGroup(); return; }
+  if (s.redoing) {
+    if (matches(s.typed)) finishRedo();
+    else { shakeSlots(); toast('还没打对：接着打，或按 Esc 回到刚才'); }
+    return;
+  }
   if (s.state === 'rewrite') {
     if (matches(s.typed)) completeRewrite();
     else { shakeSlots(); toast('照着答案打完整，才能进下一词'); }
@@ -904,6 +954,7 @@ function submit() {
 function giveUp() {
   const s = session;
   if (!s) return;
+  if (s.redoing) { cancelRedo(); return; }
   if (s.state === 'typing') finishWord('skip');
   else if (s.state === 'wait' || s.state === 'reveal') advance();
   else if (s.state === 'rewrite') { shakeSlots(); toast('照着答案打一遍才能继续'); }
@@ -917,6 +968,12 @@ function hint() {
   while (i < t.length && i < target.length && t[i].toLowerCase() === target[i].toLowerCase()) i++;
   s.typed = target.slice(0, Math.min(i + 1, target.length));
   ghost.value = s.typed;
+  if (s.redoing) {
+    // 重打期间不再送提示：Tab 只把字母填上，不记提示，也不算用了提示
+    renderSlots();
+    if (matches(s.typed)) finishRedo();
+    return;
+  }
   if (s.state === 'rewrite') {
     // 答案本来就显示着，Tab 只是帮一个字一个字地填
     renderSlots();
@@ -955,6 +1012,24 @@ ghost.addEventListener('input', (e) => {
     s.typed = v;
     renderSlots();
     if (matches(v)) completeRewrite();
+    return;
+  }
+  if (s.redoing) {
+    // 重打：不记击键统计，也不判分；跟打模式下敲错照样把单词显示出来
+    const before = s.typed;
+    s.typed = v;
+    if (v.length > before.length) {
+      const target = bestVariant(before);
+      let bad = false;
+      for (let j = before.length; j < v.length; j++) {
+        const t = target[j];
+        if (t == null || v[j].toLowerCase() !== t.toLowerCase()) bad = true;
+      }
+      if (bad) { s.blindOn = false; shakeSlots(); }
+    }
+    renderSlots();
+    renderFeedback();
+    if (matches(v)) finishRedo();
     return;
   }
   const prev = s.typed;
