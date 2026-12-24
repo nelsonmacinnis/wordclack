@@ -54,6 +54,13 @@ const PACES = [
   { id: 'learn', name: '学习', desc: '答对后停下，按 Enter 继续' },
   { id: 'speed', name: '速度', desc: '答对直接跳下一词' },
 ];
+const BLIND_OPTIONS = [
+  { id: 0, name: '关闭（一直显示）' },
+  { id: 1000, name: '看 1 秒' },
+  { id: 1500, name: '看 1.5 秒' },
+  { id: 2500, name: '看 2.5 秒' },
+  { id: 4000, name: '看 4 秒' },
+];
 
 /* ---------- 按键统计（只统计英文跟打） ---------- */
 const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
@@ -155,6 +162,7 @@ const DEFAULT_SETTINGS = {
   count: 20,
   voice: 'online-us',
   showLen: true,
+  copyBlindMs: 1500,
   theme: 'auto',
 };
 
@@ -173,6 +181,10 @@ function normalizeState(raw) {
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
   Object.keys(out.added).forEach((k) => { if (!Array.isArray(out.added[k])) delete out.added[k]; });
+  const blind = Number(out.settings.copyBlindMs);
+  out.settings.copyBlindMs = isFinite(blind) && blind >= 0
+    ? Math.min(10000, Math.round(blind))
+    : DEFAULT_SETTINGS.copyBlindMs;
   return out;
 }
 function loadState() {
@@ -349,8 +361,26 @@ function pickWords(scope) {
   return list;
 }
 
+/* 跟打「先看后默」：学习节奏下单词先显示一段时间再遮住；0 = 关闭（一直显示） */
+function blindMs() {
+  if (state.settings.pace !== 'learn') return 0;
+  const ms = Number(state.settings.copyBlindMs);
+  return isFinite(ms) && ms > 0 ? ms : 0;
+}
+function clearBlind(s) {
+  if (!s) return;
+  clearTimeout(s.blindTimer);
+  s.blindTimer = 0;
+  s.blindUntil = 0;
+  s.blindOn = false;
+}
+function isBlinded(s) {
+  return s.mode === 'copy' && s.state === 'typing' && !!s.blindOn &&
+    (s.typed.length > 0 || Date.now() >= s.blindUntil);
+}
+
 function startSession(scope) {
-  if (session) clearTimeout(session.timer);
+  if (session) { clearTimeout(session.timer); clearBlind(session); }
   delete scope.note;
   const words = pickWords(scope);
   if (!words.length) {
@@ -379,6 +409,9 @@ function startSession(scope) {
     hints: 0,
     newlyMastered: 0,
     timer: 0,
+    blindUntil: 0,
+    blindOn: false,
+    blindTimer: 0,
   };
   $('#idle').classList.add('hidden');
   $('#summary').classList.add('hidden');
@@ -402,6 +435,17 @@ function beginWord() {
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
+  clearBlind(s);
+  const ms = s.mode === 'copy' ? blindMs() : 0;
+  if (ms) {
+    s.blindOn = true;
+    s.blindUntil = Date.now() + ms;
+    s.blindTimer = setTimeout(() => {
+      if (session !== s || s.state !== 'typing') return;
+      renderSlots();
+      renderFeedback();
+    }, ms + 30);
+  }
   ghost.value = '';
   renderStage();
   if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
@@ -498,7 +542,8 @@ function renderSlots() {
   const s = session;
   const mode = s.mode;
   const target = bestVariant(s.typed);
-  const n = Math.max(target.length, s.typed.length);
+  // 遮住时只画已经敲出来的字母，不泄露词长
+  const n = isBlinded(s) ? s.typed.length : Math.max(target.length, s.typed.length);
   const showLen = mode === 'copy' || state.settings.showLen;
   let html = '';
   for (let i = 0; i < n; i++) {
@@ -533,6 +578,9 @@ function renderFeedback() {
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
     el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+  } else if (s.mode === 'copy' && s.blindOn && s.typed === '') {
+    el.className = 'feedback';
+    el.textContent = Date.now() < s.blindUntil ? '先记住它，马上就会消失' : '凭记忆敲，敲错会重新显示';
   } else {
     el.className = 'feedback';
     el.textContent = '';
@@ -593,6 +641,7 @@ function renderSummary() {
 function finishWord(result) {
   const s = session;
   const w = s.cur;
+  clearBlind(s);
   const now = Date.now();
   const spent = s.wordStartAt ? now - s.wordStartAt : 0;
   s.activeMs += spent;
@@ -630,6 +679,7 @@ function finishWord(result) {
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
+  clearBlind(s);
   if (s.i + 1 >= s.words.length) { endSession(); return; }
   s.i++;
   beginWord();
@@ -637,6 +687,7 @@ function nextWord() {
 function endSession() {
   const s = session;
   clearTimeout(s.timer);
+  clearBlind(s);
   clearInterval(clockId);
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.ms += s.activeMs;
@@ -648,6 +699,7 @@ function endSession() {
 }
 function quitSession() {
   clearInterval(clockId);
+  clearBlind(session);
   session = null;
   renderIdle();
 }
@@ -714,6 +766,7 @@ ghost.addEventListener('input', (e) => {
     }
     markStart();
     if (bad) {
+      s.blindOn = false; // 敲错就把单词重新显示出来（跟打不记记忆，不算提示）
       const el = $('#slots');
       el.classList.remove('shake');
       void el.offsetWidth;
@@ -722,6 +775,7 @@ ghost.addEventListener('input', (e) => {
   }
   s.typed = v;
   renderSlots();
+  renderFeedback();
   updateHeadValues();
   if (matches(v)) finishWord('ok');
 });

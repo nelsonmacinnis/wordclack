@@ -66,7 +66,7 @@ $('#setup').addEventListener('change', (e) => {
     s.showLen = t.checked;
     save();
     if (session && session.state === 'typing') renderSlots();
-  }
+  } else if (t.id === 'setBlind') { s.copyBlindMs = Number(t.value); save(); }
   if (!session) renderIdle();
 });
 $('#setup').addEventListener('click', (e) => {
@@ -77,6 +77,7 @@ $('#setup').addEventListener('click', (e) => {
     renderSetup();
     if (session && session.state !== 'done') {
       session.mode = state.settings.mode;
+      clearBlind(session);
       renderStage();
       ghost.focus({ preventScroll: true });
     }
@@ -87,7 +88,7 @@ $('#setup').addEventListener('click', (e) => {
     state.settings.pace = paceBtn.getAttribute('data-pace');
     save();
     renderSetup();
-    if (session && session.state !== 'done') { renderStage(); ghost.focus({ preventScroll: true }); }
+    if (session && session.state !== 'done') { clearBlind(session); renderStage(); ghost.focus({ preventScroll: true }); }
     return;
   }
   if (e.target.closest('#btnStart')) startFromSetup();

@@ -55,6 +55,8 @@ function renderSetup() {
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
   html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
   html += '<label class="check"><input type="checkbox" id="setLen"' + (s.showLen ? ' checked' : '') + '>默写 / 听写时显示字母长度</label>';
+  html += '<label class="f"><span>跟打先看后默（只在学习节奏）</span><select id="setBlind">' +
+    opt(BLIND_OPTIONS, s.copyBlindMs) + '</select></label>';
   html += '<button type="button" class="btn primary block" id="btnStart">开始练习</button>';
   html += '<div class="setup-foot">练习中全程键盘操作：<kbd>Tab</kbd> 提示、<kbd>Enter</kbd> 提交、<kbd>Esc</kbd> 不会。<br>跟打模式只记速度，不影响记忆记录。</div>';
   $('#setup').innerHTML = html;
