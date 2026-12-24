@@ -180,7 +180,14 @@ $('#skinMenu').addEventListener('click', (e) => {
 $('#ctrlBar').addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'setChapter') {
-    state.settings.chapterId = t.value;
+    const val = String(t.value || '');
+    const slash = val.indexOf('/');
+    if (slash > 0) {
+      state.settings.bookId = val.slice(0, slash);
+      state.settings.chapterId = val.slice(slash + 1);
+    } else {
+      state.settings.chapterId = val;
+    }
     save();
     t.blur();
     if (ui.drawerOpen) renderDrawer();
@@ -360,6 +367,7 @@ $('#libSide').addEventListener('click', (e) => {
     ui.libChapter = chap.getAttribute('data-key');
     ui.libBook = ui.libChapter.split('/')[0];
     ui.libQuery = '';
+    ui.libLimit = LIB_PAGE_SIZE;
     renderLibrary();
   }
 });
@@ -391,6 +399,12 @@ $('#libMain').addEventListener('click', (e) => {
     openImportModal();
   } else if (btn.id === 'btnExport') {
     openExportModal();
+  } else if (btn.id === 'btnLibMore' || btn.id === 'btnLibAll') {
+    const wrap = $('#libTableWrap');
+    const top = wrap ? wrap.scrollTop : 0;
+    ui.libLimit = btn.id === 'btnLibAll' ? 999999 : (ui.libLimit || LIB_PAGE_SIZE) + LIB_PAGE_SIZE;
+    renderLibTable();
+    if (wrap) wrap.scrollTop = top;
   } else if (act === 'edit-word') {
     const w = model.words.get(btn.getAttribute('data-k'));
     if (w) openWordModal(w);

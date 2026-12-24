@@ -2,7 +2,8 @@
  * wordclack · 界面：标签页 / 顶部精简控制条 / 抽屉设置 / 词库 / 错词本 / 统计画廊
  * ============================================================ */
 
-const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '', drawerOpen: false };
+const LIB_PAGE_SIZE = 200;
+const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '', libLimit: LIB_PAGE_SIZE, drawerOpen: false };
 let statsKey = '';
 let statsHoverKey = '';
 
@@ -99,11 +100,21 @@ function renderCtrlBar() {
     bar.innerHTML = '<div class="ctrl-empty">词库是空的，先去「词库」添加或导入单词。</div>';
     return;
   }
-  const chapOpts = book.chapters.map((c) => {
-    const st = chapterStat(c);
-    return '<option value="' + esc(c.id) + '"' + (c.id === s.chapterId ? ' selected' : '') + '>' +
-      esc(c.name) + '（' + st.mastered + '/' + st.total + '）</option>';
-  }).join('');
+  const curKey = s.bookId + '/' + s.chapterId;
+  const chapOpts = model.books.length > 1
+    ? model.books.map((b) =>
+      '<optgroup label="' + esc(b.name) + '">' +
+      b.chapters.map((c) => {
+        const st = chapterStat(c);
+        return '<option value="' + esc(c.key) + '"' + (c.key === curKey ? ' selected' : '') + '>' +
+          esc(b.name + ' · ' + c.name) + '（' + st.mastered + '/' + st.total + '）</option>';
+      }).join('') + '</optgroup>'
+    ).join('')
+    : book.chapters.map((c) => {
+      const st = chapterStat(c);
+      return '<option value="' + esc(c.key) + '"' + (c.key === curKey ? ' selected' : '') + '>' +
+        esc(c.name) + '（' + st.mastered + '/' + st.total + '）</option>';
+    }).join('');
   const activeMode = (session && session.state !== 'done') ? session.mode : s.mode;
   const modeBtns = MODES.map((m) =>
     '<button type="button" data-mode="' + m.id + '" title="' + esc(m.name + '：' + m.desc) + '"' +
@@ -371,7 +382,7 @@ function wordRow(w, withChapter) {
 function renderLibTable() {
   const chapter = model.chapters.get(ui.libChapter);
   const q = ui.libQuery.trim().toLowerCase();
-  let rows, info;
+  let rows, info, visible, hasMore = false;
   if (q) {
     rows = allWords().filter((w) =>
       w.w.toLowerCase().indexOf(q) >= 0 ||
@@ -379,12 +390,14 @@ function renderLibTable() {
       (w.etym || '').toLowerCase().indexOf(q) >= 0 ||
       w.v.some((v) => v.toLowerCase().indexOf(q) >= 0));
     info = '<span>搜索「' + esc(ui.libQuery) + '」：' + rows.length + ' 条' + (rows.length > 300 ? '，只显示前 300 条' : '') + '</span>';
-    rows = rows.slice(0, 300);
+    visible = rows.slice(0, 300);
   } else if (chapter) {
     rows = chapterWords(chapter);
     const st = chapterStat(chapter);
     const pct = st.total ? Math.round((st.mastered / st.total) * 100) : 0;
-    info = '<b>' + esc(chapter.name) + '</b>' +
+    const owner = model.books.find((b) => b.id === chapter.key.split('/')[0]);
+    const chapTitle = (owner && model.books.length > 1) ? (owner.name + ' · ' + chapter.name) : chapter.name;
+    info = '<b>' + esc(chapTitle) + '</b>' +
       '<span>' + st.total + ' 词 · 已掌握 ' + st.mastered + '（' + pct + '%）· 待复习 ' + st.wrong + '</span>' +
       '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
       '<span class="lib-acts">' +
@@ -392,16 +405,28 @@ function renderLibTable() {
       '<button type="button" class="btn sm" data-act="reset-chapter">重置本章进度</button>' +
       (chapter.base ? '' : '<button type="button" class="btn sm danger" data-act="del-chapter">删除章节</button>') +
       '</span>';
+    const limit = Math.max(LIB_PAGE_SIZE, ui.libLimit || LIB_PAGE_SIZE);
+    visible = rows.slice(0, limit);
+    hasMore = rows.length > visible.length;
   } else {
     rows = [];
+    visible = [];
     info = '<span>这个词表还没有章节，点「+ 章节」或「导入」。</span>';
   }
   $('#libInfo').innerHTML = info;
   let html = '<table><thead><tr><th>单词</th><th>词性</th><th>释义</th><th>例句</th>' +
     (q ? '<th>章节</th>' : '') + '<th>状态</th><th></th></tr></thead><tbody>';
-  rows.forEach((w) => { html += wordRow(w, !!q); });
+  visible.forEach((w) => { html += wordRow(w, !!q); });
   html += '</tbody></table>';
-  $('#libTableWrap').innerHTML = rows.length ? html :
+  if (hasMore) {
+    const rest = rows.length - visible.length;
+    html += '<div class="lib-more">' +
+      '<span>已显示 ' + visible.length + ' / ' + rows.length + ' 词</span>' +
+      '<button type="button" class="btn sm" id="btnLibMore">再加载 ' + Math.min(LIB_PAGE_SIZE, rest) + ' 词</button>' +
+      (rest <= 1000 ? '<button type="button" class="btn sm" id="btnLibAll">全部显示</button>' : '') +
+      '</div>';
+  }
+  $('#libTableWrap').innerHTML = visible.length ? html :
     '<div class="empty">' + (q ? '没有匹配的单词' : '这一章还没有单词，点「+ 单词」或「导入」') + '</div>';
 }
 
