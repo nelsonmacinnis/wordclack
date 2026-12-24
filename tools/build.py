@@ -8,12 +8,13 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
-PARTS = ["app-core.js", "app-ui.js", "app-import.js", "app-events.js"]
+STYLES = ["style.css", "skins.css"]
+PARTS = ["app-core.js", "app-skins.js", "app-heatmap.js", "app-ui.js", "app-import.js", "app-events.js"]
 
 
 def main() -> None:
     template = (SRC / "template.html").read_text(encoding="utf-8")
-    css = (SRC / "style.css").read_text(encoding="utf-8")
+    css = "\n".join((SRC / name).read_text(encoding="utf-8") for name in STYLES)
     base = (SRC / "base.json").read_text(encoding="utf-8")
     data = json.loads(base)  # 顺带校验词库是合法 JSON
     if "</" in base or "<!--" in base:
@@ -22,6 +23,8 @@ def main() -> None:
     app = "\n".join((SRC / name).read_text(encoding="utf-8") for name in PARTS)
     if "</script" in app.lower():
         raise SystemExit("脚本里不能出现 </script")
+    if "</style" in css.lower():
+        raise SystemExit("样式里不能出现 </style")
     wrapped = "(function () {\n'use strict';\n" + app + "\n})();"
     html = (
         template.replace("/*__CSS__*/", css)

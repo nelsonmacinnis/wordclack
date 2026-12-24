@@ -1,24 +1,50 @@
 /* ============================================================
- * 打字背单词 · 界面：标签页 / 练习设置 / 词库 / 错词本
+ * wordclack · 界面：标签页 / 顶部精简控制条 / 抽屉设置 / 词库 / 错词本 / 统计画廊
  * ============================================================ */
 
-const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '' };
+const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '', drawerOpen: false };
+let statsKey = '';
+let statsHoverKey = '';
 
 function renderBadge() {
   const n = wrongWords().length;
   const el = $('#wrongBadge');
+  if (!el) return;
   el.textContent = String(n);
   el.classList.toggle('zero', n === 0);
 }
 
+function renderTopbarHeat() {
+  const btn = $('#heatmapBtn');
+  const on = !!state.settings.heatmapOn;
+  if (btn) {
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = (on ? '关闭实时键盘热力图' : '开启实时键盘热力图') + '（Alt+H）';
+  }
+  skinSyncHeatSeal();
+}
+
 function showTab(tab) {
   ui.tab = tab;
+  closeSkinMenu(false);
+  if (tab !== 'practice') {
+    if (ui.drawerOpen) closeDrawer(false);
+    nagraStop();
+  }
   $$('.tab').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + tab));
   if (tab === 'practice') {
     renderSetup();
-    if (session && session.state !== 'done') renderStage();
-    else if (!session) renderIdle();
+    if (session && session.state !== 'done') {
+      renderStage();
+      ghost.focus({ preventScroll: true });
+    } else if (!session) {
+      if (!startFromSetup({ silentAuto: true })) renderIdle();
+    } else {
+      skinRenderStageChrome(session);
+      syncPracticeChrome();
+    }
   } else if (tab === 'library') {
     renderLibrary();
   } else if (tab === 'wrong') {
@@ -27,45 +53,133 @@ function showTab(tab) {
     renderStats();
   }
   renderBadge();
+  renderTopbarHeat();
+  heatmapSync();
 }
 
-/* ---------- 练习设置 ---------- */
-function renderSetup() {
+/* ---------- 顶部精简控制条 + 右侧滑出设置抽屉 ---------- */
+function currentBook() {
+  const books = model.books;
+  return books.find((b) => b.id === state.settings.bookId) || books[0] || null;
+}
+
+function renderCtrlBar() {
+  const s = state.settings;
+  const book = currentBook();
+  const bar = $('#ctrlBar');
+  if (!bar) return;
+  if (!book) {
+    bar.innerHTML = '<div class="ctrl-empty">词库是空的，先去「词库」添加或导入单词。</div>';
+    return;
+  }
+  const chapOpts = book.chapters.map((c) => {
+    const st = chapterStat(c);
+    return '<option value="' + esc(c.id) + '"' + (c.id === s.chapterId ? ' selected' : '') + '>' +
+      esc(c.name) + '（' + st.mastered + '/' + st.total + '）</option>';
+  }).join('');
+  const modeBtns = MODES.map((m) =>
+    '<button type="button" data-mode="' + m.id + '" title="' + esc(m.name + '：' + m.desc) + '"' +
+    (m.id === s.mode ? ' class="on"' : '') + '>' + esc(m.short) + '</button>').join('');
+  const paceBtns = PACES.map((p) =>
+    '<button type="button" data-pace="' + p.id + '" title="' + esc(p.desc) + '"' +
+    (p.id === s.pace ? ' class="on"' : '') + '>' + esc(p.name) + '</button>').join('');
+
+  bar.innerHTML =
+    '<div class="ctrl-pill">' +
+      '<select id="setChapter" class="ctrl-select" aria-label="选择章节">' + chapOpts + '</select>' +
+      '<span class="ctrl-sep"></span>' +
+      '<div class="seg-mini" id="ctrlMode" role="group" aria-label="练习模式">' + modeBtns + '</div>' +
+      '<span class="ctrl-sep"></span>' +
+      '<div class="seg-mini" id="setPace" role="group" aria-label="节奏档位">' + paceBtns + '</div>' +
+      '<span class="ctrl-sep"></span>' +
+      '<div class="ctrl-stats" aria-label="实时练习指标">' +
+        '<span>进度<b id="cProg">—</b></span>' +
+        '<span>准<b id="cAcc">100%</b></span>' +
+        '<span>WPM<b id="cWpm">0</b></span>' +
+      '</div>' +
+      '<button type="button" class="btn sm ctrl-more" id="btnMoreSettings" title="词表、顺序、词数、发音、皮肤与热力默认设置">⚙ 设置</button>' +
+    '</div>';
+  if (session) updateHeadValues();
+}
+
+function renderDrawer() {
   const s = state.settings;
   const books = model.books;
-  const book = books.find((b) => b.id === s.bookId) || books[0];
+  const book = currentBook();
+  const el = $('#drawer');
+  if (!el) return;
   if (!book) {
-    $('#setup').innerHTML = '<h3>练习设置</h3><div class="setup-foot">词库是空的，先去「词库」添加或导入单词。</div>';
+    el.innerHTML = '<div class="drawer-head"><h3>更多设置</h3><button type="button" class="icon-btn sm" data-close-drawer aria-label="关闭">✕</button></div>' +
+      '<div class="setup-foot">词库是空的，先去「词库」添加或导入单词。</div>';
     return;
   }
   const opt = (list, cur) => list.map((o) =>
     '<option value="' + esc(o.id) + '"' + (String(o.id) === String(cur) ? ' selected' : '') + '>' + esc(o.name) + '</option>').join('');
-  let html = '<h3>练习设置</h3>';
+  const paceObj = PACES.find((p) => p.id === s.pace) || PACES[0];
+
+  let html = '<div class="drawer-head"><h3>更多设置</h3><button type="button" class="icon-btn sm" data-close-drawer aria-label="关闭">✕</button></div>';
+
+  html += '<div class="drawer-sec">词库与练习</div>';
   html += '<label class="f"><span>词表</span><select id="setBook">' + opt(books.map((b) => ({ id: b.id, name: b.name })), book.id) + '</select></label>';
-  html += '<label class="f"><span>章节</span><select id="setChapter">' + book.chapters.map((c) => {
+  html += '<label class="f"><span>章节</span><select id="setChapterDrawer">' + book.chapters.map((c) => {
     const st = chapterStat(c);
     return '<option value="' + esc(c.id) + '"' + (c.id === s.chapterId ? ' selected' : '') + '>' + esc(c.name) + '（' + st.mastered + '/' + st.total + '）</option>';
   }).join('') + '</select></label>';
-  html += '<div class="mode-cards">' + MODES.map((m) =>
-    '<button type="button" class="mode-card' + (m.id === s.mode ? ' on' : '') + '" data-mode="' + m.id + '"><b>' + m.name + '</b><small>' + m.desc + '</small></button>').join('') + '</div>';
-  html += '<label class="f"><span>节奏</span><div class="seg" id="setPace">' + PACES.map((p) =>
-    '<button type="button" data-pace="' + p.id + '"' + (p.id === s.pace ? ' class="on"' : '') + '>' + p.name + '</button>').join('') + '</div></label>';
-  html += '<div class="setup-note">' + esc((PACES.find((p) => p.id === s.pace) || PACES[0]).desc) +
-    (s.pace === 'speed' && s.order === 'seq' ? '<br>速度模式下会先练已掌握的词。' : '') + '</div>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
   html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
   html += '<label class="check"><input type="checkbox" id="setLen"' + (s.showLen ? ' checked' : '') + '>默写 / 听写时显示字母长度</label>';
-  html += '<label class="f"><span>跟打先看后默（只在学习节奏）</span><select id="setBlind">' +
-    opt(BLIND_OPTIONS, s.copyBlindMs) + '</select></label>';
-  html += '<button type="button" class="btn primary block" id="btnStart">开始练习</button>';
-  html += '<div class="setup-foot">练习中全程键盘操作：<kbd>Tab</kbd> 提示、<kbd>Enter</kbd> 提交、<kbd>Esc</kbd> 不会。<br>跟打模式只记速度，不影响记忆记录。</div>';
-  $('#setup').innerHTML = html;
+  html += '<label class="f"><span>跟打先看后默（只在学习节奏）</span><select id="setBlind">' + opt(BLIND_OPTIONS, s.copyBlindMs) + '</select></label>';
+  html += '<div class="setup-note">当前节奏：' + esc(paceObj.name) + '（' + esc(paceObj.desc) + '）' +
+    (s.pace === 'speed' && s.order === 'seq' ? '<br>速度模式下会先练已掌握的词。' : '') + '</div>';
+
+  html += '<div class="drawer-sec">艺术皮肤（Alt+T）</div>';
+  html += '<div class="drawer-skins">' + SKINS.map((sk) =>
+    '<button type="button" class="drawer-skin-btn' + (sk.id === s.skin ? ' on' : '') + '" data-drawer-skin="' + sk.id + '">' +
+      '<i style="background:linear-gradient(135deg,' + sk.swatch[0] + ' 48%,' + sk.swatch[1] + ' 52%)"></i>' +
+      '<span>' + esc(sk.code + ' ' + sk.short) + '</span>' +
+    '</button>').join('') + '</div>';
+  if (s.skin === 'leica') {
+    html += '<label class="check"><input type="checkbox" id="setLeicaSafe"' + (s.leicaSafelight ? ' checked' : '') + '>徕卡暗房红灯模式</label>';
+  }
+
+  html += '<div class="drawer-sec">热力装置默认设置</div>';
+  html += '<label class="check"><input type="checkbox" id="setHeatOn"' + (s.heatmapOn ? ' checked' : '') + '>开启实时键盘热力画布（Alt+H）</label>';
+  html += '<div class="row2"><label class="f"><span>默认装置</span><select id="setHeatStyle">' + opt(HEATMAP_CATALOG, s.heatmapStyle) + '</select></label>';
+  html += '<label class="f"><span>默认视角</span><select id="setHeatMetric">' + opt(HEATMAP_METRIC_META, s.heatmapMetric) + '</select></label></div>';
+  html += '<label class="check"><input type="checkbox" id="setHeatSound"' + (s.heatmapSound ? ' checked' : '') + '>开启装置机械微音效（默认关闭）</label>';
+
+  html += '<div class="drawer-acts"><button type="button" class="btn primary block" id="btnDrawerStart">应用并重新开始本轮</button></div>';
+  html += '<div class="setup-foot">快捷键：<kbd>Tab</kbd> 提示、<kbd>Enter</kbd> 提交/继续、<kbd>Esc</kbd> 跳过、<kbd>Alt</kbd>+<kbd>S</kbd> 发音、<kbd>Alt</kbd>+<kbd>H</kbd> 热力、<kbd>Alt</kbd>+<kbd>T</kbd> 换肤。<br>跟打模式只计打字统计，不影响记忆记录与错词本。</div>';
+  el.innerHTML = html;
 }
 
-function startFromSetup() {
+function openDrawer() {
+  closeSkinMenu(false);
+  ui.drawerOpen = true;
+  renderDrawer();
+  $('#drawerBackdrop').classList.remove('hidden');
+}
+
+function closeDrawer(restoreFocus) {
+  ui.drawerOpen = false;
+  $('#drawerBackdrop').classList.add('hidden');
+  if (restoreFocus !== false && session && session.state !== 'done') {
+    ghost.focus({ preventScroll: true });
+  }
+}
+
+function renderSetup() {
+  renderTopbarHeat();
+  renderTopbarSkin();
+  renderCtrlBar();
+  if (ui.drawerOpen) renderDrawer();
+  syncPracticeHeatDock();
+}
+
+function startFromSetup(opts) {
   const s = state.settings;
-  startSession({
+  return startSession({
     type: 'chapter',
     bookId: s.bookId,
     chapterId: s.chapterId,
@@ -73,7 +187,80 @@ function startFromSetup() {
     mode: s.mode,
     order: s.order,
     count: s.count,
+  }, opts);
+}
+
+/* ---------- 艺术热力工具条 & 练习页热力画布 ---------- */
+function heatToolbarHtml(isGallery) {
+  const s = state.settings;
+  const curStyle = HEATMAP_CATALOG.find((x) => x.id === s.heatmapStyle) || HEATMAP_CATALOG[2];
+  const altLabel = curStyle.alts[s.heatmapAlt ? 1 : 0];
+  const stylesHtml = HEATMAP_CATALOG.map((st) =>
+    '<button type="button" class="hm-chip' + (st.id === s.heatmapStyle ? ' on' : '') + '" data-hm-style="' + st.id + '">' + esc(st.name) + '</button>').join('');
+  const metricsHtml = HEATMAP_METRIC_META.map((m) =>
+    '<button type="button" class="hm-chip' + (m.id === s.heatmapMetric ? ' on' : '') + '" data-hm-metric="' + m.id + '">' +
+    esc(isGallery ? m.name : m.short) + '</button>').join('');
+  const toolsRight =
+    '<button type="button" class="hm-chip hm-tool' + (s.heatmapAlt ? ' on' : '') + '" data-hm-act="alt" title="切换画布明暗/质感">' + esc(altLabel) + '</button>' +
+    '<button type="button" class="hm-chip hm-tool' + (s.heatmapSound ? ' on' : '') + '" data-hm-act="sound" title="开关装置微音效">♪</button>' +
+    (isGallery
+      ? '<button type="button" class="hm-chip hm-replay" id="btnReplayWave">' + (heatmapIsReplaying() ? '■ 停止回放' : '▶ 回放本轮热浪') + '</button>'
+      : '<button type="button" class="hm-chip hm-close" data-hm-act="close" title="关闭热力图（Alt+H）" aria-label="关闭热力图">✕</button>');
+
+  return '<div class="heat-bar' + (isGallery ? ' gallery' : '') + '">' +
+    '<div class="hm-group hm-styles">' + stylesHtml + '</div>' +
+    '<div class="hm-group hm-metrics">' + metricsHtml + '</div>' +
+    '<div class="hm-group hm-right">' + toolsRight + '</div>' +
+    '</div>';
+}
+
+function updateHeatToolbars() {
+  const s = state.settings;
+  const curStyle = HEATMAP_CATALOG.find((x) => x.id === s.heatmapStyle) || HEATMAP_CATALOG[2];
+  const altLabel = curStyle.alts[s.heatmapAlt ? 1 : 0];
+  $$('.heat-bar').forEach((bar) => {
+    $$('[data-hm-style]', bar).forEach((b) => b.classList.toggle('on', b.getAttribute('data-hm-style') === s.heatmapStyle));
+    $$('[data-hm-metric]', bar).forEach((b) => b.classList.toggle('on', b.getAttribute('data-hm-metric') === s.heatmapMetric));
+    const altBtn = $('[data-hm-act="alt"]', bar);
+    if (altBtn) { altBtn.classList.toggle('on', !!s.heatmapAlt); altBtn.textContent = altLabel; }
+    const sndBtn = $('[data-hm-act="sound"]', bar);
+    if (sndBtn) sndBtn.classList.toggle('on', !!s.heatmapSound);
   });
+}
+
+function syncPracticeHeatDock() {
+  const dock = $('#stageHeatDock');
+  const stage = $('#stage');
+  if (!dock || !stage) return;
+  const show = !!state.settings.heatmapOn && (!session || (session.state !== 'done' && session.state !== 'group'));
+  dock.classList.toggle('hidden', !show);
+  stage.classList.toggle('has-heat', show);
+  if (show) {
+    if (!$('#practiceHeatCanvas', dock)) {
+      dock.innerHTML = heatToolbarHtml(false) +
+        '<div class="heat-canvas-wrap"><canvas id="practiceHeatCanvas" class="heat-canvas" data-animating="0"></canvas></div>';
+      heatmapMount('practice', $('#practiceHeatCanvas', dock));
+    } else {
+      updateHeatToolbars();
+    }
+  }
+  heatmapSync();
+}
+
+function toggleHeatmap(forceVal) {
+  const next = typeof forceVal === 'boolean' ? forceVal : !state.settings.heatmapOn;
+  if (state.settings.heatmapOn === next) return;
+  state.settings.heatmapOn = next;
+  save();
+  renderTopbarHeat();
+  if (ui.drawerOpen) renderDrawer();
+  if (ui.tab === 'stats') {
+    renderStats();
+  } else {
+    syncPracticeHeatDock();
+  }
+  heatmapSync();
+  if (!next) toast('已关闭热力画布（后台跟打仍照常统计，Alt+H 可随时开启）');
 }
 
 /* ---------- 词库 ---------- */
@@ -197,70 +384,143 @@ function renderWrong() {
   $('#wrongBody').innerHTML = html;
 }
 
-/* ---------- 统计：手指热力图 ---------- */
-let statsKey = '';
-const HEAT_LABELS = ['<3%', '3–4.5%', '4.5–6%', '6–9%', '≥9%'];
-function heatLevel(rate) {
-  if (rate == null) return 'na';
-  return rate < 3 ? 0 : rate < 4.5 ? 1 : rate < 6 ? 2 : rate < 9 ? 3 : 4;
-}
+/* ---------- 统计：全宽画廊检视台（无手指层） ---------- */
 const keyName = (k) => (k === 'space' ? '空格' : k);
 const pct1 = (v) => v.toFixed(1) + '%';
+const fmtMs = (v) => Math.round(v) + ' ms';
+
 function statsRead() {
   const ks = state.keys || {};
-  if (statsKey) {
-    const r = ks[statsKey];
-    if (!r || !r.n) return keyName(statsKey) + '：还没有击键记录';
-    const f = KEY_FINGER[statsKey];
-    const who = f ? ((FINGERS.find((x) => x.id === f) || {}).name || '') : '拇指';
-    return keyName(statsKey) + ' · ' + who + ' · 击键 ' + r.n + ' 次 · 敲错 ' + r.bad + ' 次 · 错键率 ' + pct1((r.bad / r.n) * 100) +
-      ' · 本该敲它却没敲 ' + r.miss + ' 次' + (r.n < KEY_MIN_SAMPLES ? ' · 样本不足，暂不染色' : '');
+  const metric = state.settings.heatmapMetric;
+  const activeKey = statsHoverKey || statsKey;
+  if (activeKey) {
+    const r = ks[activeKey];
+    const n = r ? r.n : 0;
+    const bad = r ? r.bad : 0;
+    const miss = r ? r.miss : 0;
+    const msN = r ? (r.msN || 0) : 0;
+    const ms = r ? (r.ms || 0) : 0;
+    if (!r || (!n && !miss && !msN)) {
+      return keyName(activeKey) + ' · 还没有击键记录 · 还差 ' + KEY_MIN_SAMPLES + ' 次达标';
+    }
+    const parts = [keyName(activeKey), '击键 ' + n + ' 次'];
+    if (n > 0) {
+      parts.push('敲错 ' + bad + ' 次');
+      parts.push('错键率 ' + pct1((bad / n) * 100));
+    }
+    parts.push('漏敲 ' + miss + ' 次');
+    const conf = topConfusions(r, 3);
+    if (conf.length) {
+      parts.push('最常错敲成 ' + conf.map((x) => keyName(x.k) + ' ' + x.n + ' 次').join('、'));
+    }
+    parts.push(msN > 0 ? ('均耗时 ' + fmtMs(ms / msN) + '（' + msN + ' 次）') : '均耗时 —');
+    if (metric === 'ms' && msN < KEY_MIN_SAMPLES) {
+      parts.push('有效耗时样本不足，还差 ' + (KEY_MIN_SAMPLES - msN) + ' 次达标');
+    } else if (metric === 'rate' && n < KEY_MIN_SAMPLES) {
+      parts.push('样本不足，还差 ' + (KEY_MIN_SAMPLES - n) + ' 次达标');
+    } else if (metric === 'freq' && n < KEY_MIN_SAMPLES) {
+      parts.push('错率/耗时门槛还差 ' + (KEY_MIN_SAMPLES - n) + ' 次达标');
+    }
+    return parts.join(' · ');
   }
-  const ranked = fingerStats().filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
-  if (!ranked.length) return '还没有够样本的跟打记录。去「练习」选英文跟打，练几轮再回来看。';
-  if (ranked[0].rate <= 0) return '点任意键看明细 · 目前还没有敲错记录';
-  return '点任意键看明细 · 错键率最高的手指：' + ranked[0].name + ' ' + pct1(ranked[0].rate);
+  const t = keyTotals();
+  if (!t.n) return '还没有英文跟打记录。去「练习」选跟打模式敲几轮，再回来画廊检视或回放热浪。';
+  if (metric === 'freq') return '悬停或点击画布任意键位查看单键明细 · 当前视角：击键热度（首轮即亮）';
+  if (metric === 'rate') {
+    return t.counted
+      ? '悬停或点击画布任意键位查看单键明细 · 错键率视角已达标 ' + t.counted + ' / 27 键（门槛 ' + KEY_MIN_SAMPLES + ' 次）'
+      : '悬停或点击任意键查看差值 · 错键率视角需单键累计 ≥ ' + KEY_MIN_SAMPLES + ' 次才会点亮';
+  }
+  return t.msCounted
+    ? '悬停或点击画布任意键位查看单键明细 · 耗时视角已达标 ' + t.msCounted + ' / 27 键（门槛 ' + KEY_MIN_SAMPLES + ' 次）'
+    : '悬停或点击任意键查看差值 · 耗时视角需单键累计 ≥ ' + KEY_MIN_SAMPLES + ' 次有效间隔才会点亮';
 }
+
+function updateStatsRead() {
+  if (heatmapIsReplaying()) return;
+  setText('#kbRead', statsRead());
+}
+
+function bindStatsCanvasPointer(canvas) {
+  if (!canvas || canvas.dataset.ptrBound) return;
+  canvas.dataset.ptrBound = '1';
+  const getKey = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return '';
+    return heatmapKeyAt((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    const k = getKey(e);
+    if (k !== statsHoverKey) {
+      statsHoverKey = k;
+      canvas.style.cursor = k ? 'pointer' : 'default';
+      if (hmViews.stats) { hmViews.stats.hoverKey = k; hmViews.stats.wake(); }
+      updateStatsRead();
+    }
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (statsHoverKey) {
+      statsHoverKey = '';
+      canvas.style.cursor = 'default';
+      if (hmViews.stats) { hmViews.stats.hoverKey = ''; hmViews.stats.wake(); }
+      updateStatsRead();
+    }
+  });
+  canvas.addEventListener('click', (e) => {
+    const k = getKey(e);
+    statsKey = !k ? '' : (statsKey === k ? '' : k);
+    if (hmViews.stats) { hmViews.stats.selectedKey = statsKey; hmViews.stats.wake(); }
+    updateStatsRead();
+  });
+}
+
 function renderStats() {
   const ks = state.keys || {};
   const t = keyTotals();
-  const fs = fingerStats();
-  const ranked = fs.filter((f) => f.rate != null).sort((a, b) => b.rate - a.rate);
-  const rest = fs.filter((f) => f.rate == null);
-  const maxRate = ranked.length ? ranked[0].rate : 0;
-  let html = '<div class="section-head"><h2>统计</h2>' +
-    '<span class="sub">只统计英文跟打的击键 · 手指按 QWERTY 标准指法推断 · 击键少于 ' + KEY_MIN_SAMPLES + ' 次的键灰显</span>' +
-    '<div class="acts"><button type="button" class="btn" id="btnClearKeys"' + (t.n ? '' : ' disabled') + '>清空按键统计</button></div></div>';
-  html += '<div class="stats-layout"><div class="stats-top">' +
-    '<div class="card kpi"><b>' + t.n + '</b><span>累计击键</span></div>' +
-    '<div class="card kpi"><b>' + t.bad + '</b><span>敲错次数</span></div>' +
-    '<div class="card kpi"><b>' + (t.rate == null ? '—' : pct1(t.rate)) + '</b><span>整体错键率</span></div>' +
-    '<div class="card kpi"><b>' + t.counted + ' / 27</b><span>样本足够的键</span></div></div>';
-  html += '<div class="card panel"><h3 class="panel-title">键盘热力</h3><div class="kb">';
-  KEY_ROWS.forEach((row, i) => {
-    html += '<div class="kb-row r' + (i + 1) + '">';
-    row.forEach((k) => {
-      const r = ks[k];
-      const lv = r && r.n >= KEY_MIN_SAMPLES ? heatLevel((r.bad / r.n) * 100) : 'na';
-      html += '<button type="button" class="kb-key' + (statsKey === k ? ' sel' : '') + '" data-k="' + k + '" data-lv="' + lv + '">' + k + '</button>';
-    });
-    html += '</div>';
-  });
-  const sp = ks.space;
-  const spLv = sp && sp.n >= KEY_MIN_SAMPLES ? heatLevel((sp.bad / sp.n) * 100) : 'na';
-  html += '<div class="kb-row"><button type="button" class="kb-key kb-space' + (statsKey === 'space' ? ' sel' : '') + '" data-k="space" data-lv="' + spLv + '">空格</button></div>';
-  html += '</div>';
-  html += '<div class="kb-legend"><span>错键率</span>' + HEAT_LABELS.map((lab, i) =>
-    '<span class="kb-sw" data-lv="' + i + '"></span><span>' + esc(lab) + '</span>').join('') +
-    '<span class="kb-sw" data-lv="na"></span><span>样本不足</span></div>';
-  html += '<div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div></div>';
-  html += '<div class="card panel"><h3 class="panel-title">手指（按标准指法推断）</h3><div class="fingers">';
-  ranked.concat(rest).forEach((f) => {
-    const bar = f.rate == null
-      ? '<span class="fbar"><i data-lv="na" style="width:0%"></i></span><span class="fv">样本不足</span>'
-      : '<span class="fbar"><i data-lv="' + heatLevel(f.rate) + '" style="width:' + (maxRate > 0 ? Math.max(4, Math.round((f.rate / maxRate) * 100)) : 4) + '%"></i></span><span class="fv">' + pct1(f.rate) + '</span>';
-    html += '<div class="finger"><span class="fn">' + esc(f.name) + '</span>' + bar + '</div>';
-  });
-  html += '</div></div></div>';
+  const hasAny = Object.keys(ks).length > 0;
+  const on = !!state.settings.heatmapOn;
+
+  let html = '<div class="stats-strip">' +
+    '<div class="strip-left"><h2>统计画廊</h2>' +
+    '<div class="strip-metrics">' +
+    '<span>累计击键 <b>' + t.n + '</b></span>' +
+    '<span>整体错键率 <b>' + (t.rate == null ? '—' : pct1(t.rate)) + '</b></span>' +
+    '<span>均耗时 <b>' + (t.avgMs == null ? '—' : fmtMs(t.avgMs)) + '</b></span>' +
+    '<span class="strip-note">仅统计英文跟打</span>' +
+    '</div></div>' +
+    '<div class="strip-acts"><button type="button" class="btn sm" id="btnClearKeys"' + (hasAny ? '' : ' disabled') + '>清空按键统计</button></div>' +
+    '</div>';
+
+  if (!on) {
+    html += '<div class="card gallery-panel"><div class="heat-off-banner">' +
+      '<p>键盘热力画布当前已关闭（后台英文跟打仍正常累计数据）</p>' +
+      '<button type="button" class="btn primary" id="btnReopenHeat">重新开启热力画布</button>' +
+      '</div><div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div></div>';
+    $('#statsBody').innerHTML = html;
+    heatmapSync();
+    return;
+  }
+
+  const existingCanvas = $('#statsHeatCanvas');
+  if (existingCanvas && $('#statsBody').contains(existingCanvas)) {
+    const strip = $('.stats-strip', $('#statsBody'));
+    if (strip) strip.outerHTML = html;
+    updateHeatToolbars();
+    const repBtn = $('#btnReplayWave');
+    if (repBtn) repBtn.textContent = heatmapIsReplaying() ? '■ 停止回放' : '▶ 回放本轮热浪';
+    updateStatsRead();
+    heatmapSync();
+    return;
+  }
+
+  html += '<div class="card gallery-panel">' +
+    heatToolbarHtml(true) +
+    '<div class="heat-canvas-wrap gallery"><canvas id="statsHeatCanvas" class="heat-canvas" data-animating="0"></canvas></div>' +
+    '<div class="kb-read" id="kbRead">' + esc(statsRead()) + '</div>' +
+    '</div>';
   $('#statsBody').innerHTML = html;
+  const cv = $('#statsHeatCanvas');
+  heatmapMount('stats', cv);
+  bindStatsCanvasPointer(cv);
+  heatmapSync();
 }

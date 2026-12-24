@@ -1,7 +1,7 @@
 /* ============================================================
- * 打字背单词 · 核心：数据模型 / 练习引擎 / 发音
- * 源码分两块：app-core.js（这里）与 app-ui.js（词库、导入导出、事件），
- * 由 tools/build.py 合并进同一个函数作用域后生成单文件 index.html。
+ * wordclack（打字背单词）· 核心：数据模型 / 练习引擎 / 发音
+ * 由 tools/build.py 与 app-skins.js / app-heatmap.js / app-ui.js /
+ * app-import.js / app-events.js 合并进同一作用域生成单文件 index.html。
  * ============================================================ */
 
 /* ---------- 工具函数 ---------- */
@@ -24,6 +24,7 @@ const shuffle = (arr) => {
 let toastTimer = 0;
 function toast(msg) {
   const el = $('#toast');
+  if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
@@ -32,9 +33,9 @@ function toast(msg) {
 
 /* ---------- 常量 ---------- */
 const MODES = [
-  { id: 'dictation', name: '中译英默写', desc: '看释义敲英文，背单词主力' },
-  { id: 'listen', name: '听音拼写', desc: '听发音敲单词' },
-  { id: 'copy', name: '英文跟打', desc: '照着敲，练手速，不计记忆' },
+  { id: 'dictation', name: '中译英默写', short: '默写', code: 'DICT', desc: '看释义敲英文，背单词主力' },
+  { id: 'listen', name: '听音拼写', short: '听写', code: 'LIST', desc: '听发音敲单词' },
+  { id: 'copy', name: '英文跟打', short: '跟打', code: 'COPY', desc: '照着敲，练手速，不计记忆' },
 ];
 const ORDERS = [
   { id: 'seq', name: '跳过已掌握' },
@@ -69,27 +70,32 @@ const SELF_RATINGS = [
   { q: 3, name: '有点印象' },
   { q: 4, name: '记住了' },
 ];
+const SKINS = [
+  { id: 'solari',   code: '06', name: 'Solari 机场翻页牌', short: 'Solari',   desc: '机械翻页字母卡 · 航班出发状态条', swatch: ['#15181d', '#f5c400'] },
+  { id: 'playdate', code: '07', name: 'Playdate 反射液晶', short: 'Playdate', desc: '信号黄掌机壳 · 1-bit 反射液晶',   swatch: ['#ffc500', '#c6ceba'] },
+  { id: 'kyoto',    code: '08', name: '京都留白辞典',     short: '京都',     desc: '和纸留白 · 左侧竖排释义 · 朱红热印', swatch: ['#f5f1e7', '#c73623'] },
+  { id: 'nomos',    code: '10', name: 'Nomos 格拉苏蒂',   short: 'Nomos',    desc: '骨白珐琅 · 烤蓝钢针双表盘 · 标本签', swatch: ['#f8f6f0', '#1749c4'] },
+  { id: 'leica',    code: '11', name: 'Leica 暗房取景器', short: 'Leica',    desc: '35mm 齿孔 · 亮线取景框 · 暗房红灯', swatch: ['#131416', '#d61f26'] },
+  { id: 'nagra',    code: '12', name: 'Nagra 开盘磁带机', short: 'Nagra',    desc: '拉丝香槟铝 · 双盘惯性带盘 · VU 指针', swatch: ['#ded9cd', '#d96b27'] },
+  { id: 'swiss',    code: '15', name: 'Swiss 构成海报',   short: 'Swiss',    desc: '出血大编号 · 粗黑网格 · 换词重组', swatch: ['#f4f2ec', '#e1251b'] },
+];
+const SKIN_IDS = SKINS.map((x) => x.id);
 
-/* ---------- 按键统计（只统计英文跟打） ---------- */
-const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
+/* ---------- 按键统计（只统计英文跟打，无手指推断层） ---------- */
+const KEY_MIN_SAMPLES = 30; // 错键率/耗时视角达标样本门槛
+const KEY_MS_MIN = 30;      // 有效相邻击键间隔下限（ms）
+const KEY_MS_MAX = 1500;    // 有效相邻击键间隔上限（ms）
 const KEY_ROWS = [
   ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
   ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
   ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
 ];
-const FINGERS = [
-  { id: 'lp', name: '左手小指', keys: ['q', 'a', 'z'] },
-  { id: 'lr', name: '左手无名指', keys: ['w', 's', 'x'] },
-  { id: 'lm', name: '左手中指', keys: ['e', 'd', 'c'] },
-  { id: 'li', name: '左手食指', keys: ['r', 'f', 'v', 't', 'g', 'b'] },
-  { id: 'ri', name: '右手食指', keys: ['y', 'h', 'n', 'u', 'j', 'm'] },
-  { id: 'rr', name: '右手无名指', keys: ['i', 'k'] },
-  { id: 'rm', name: '右手中指', keys: ['o', 'l'] },
-  { id: 'rp', name: '右手小指', keys: ['p'] },
-];
-const KEY_FINGER = {};
-FINGERS.forEach((f) => f.keys.forEach((k) => { KEY_FINGER[k] = f.id; }));
+const HEATMAP_STYLES = ['topo', 'halftone', 'flipdot', 'louver', 'sand', 'weave', 'grille'];
+const HEATMAP_METRICS = ['freq', 'rate', 'ms'];
 
+function isValidKey(k) {
+  return k === 'space' || /^[a-z]$/.test(k);
+}
 function normKey(ch) {
   if (ch == null) return '';
   const c = String(ch).toLowerCase();
@@ -97,59 +103,99 @@ function normKey(ch) {
   if (c === ' ') return 'space';
   return '';
 }
+function normalizeConf(raw, selfKey) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach((ck) => {
+    if (!isValidKey(ck) || ck === selfKey) return;
+    const c = Math.max(0, Math.floor(Number(raw[ck]) || 0));
+    if (c > 0) out[ck] = c;
+  });
+  return out;
+}
 function normalizeKeys(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   Object.keys(raw).forEach((k) => {
-    if (k !== 'space' && !/^[a-z]$/.test(k)) return;
+    if (!isValidKey(k)) return;
     const v = raw[k];
     if (!v || typeof v !== 'object') return;
     const n = Math.max(0, Math.floor(Number(v.n) || 0));
     const bad = Math.max(0, Math.floor(Number(v.bad) || 0));
     const miss = Math.max(0, Math.floor(Number(v.miss) || 0));
-    if (n || bad || miss) out[k] = { n: n, bad: bad, miss: miss };
+    const msRaw = Math.max(0, Math.round(Number(v.ms) || 0));
+    const msNRaw = Math.max(0, Math.floor(Number(v.msN) || 0));
+    const hasMs = msRaw > 0 && msNRaw > 0;
+    const conf = normalizeConf(v.conf, k);
+    const hasConf = Object.keys(conf).length > 0;
+    if (n || bad || miss || hasMs || hasConf) {
+      const rec = { n: n, bad: bad, miss: miss, ms: hasMs ? msRaw : 0, msN: hasMs ? msNRaw : 0 };
+      if (hasConf) rec.conf = conf;
+      out[k] = rec;
+    }
   });
   return out;
 }
 function keyRec(k) {
   const ks = state.keys || (state.keys = {});
-  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0 });
+  return ks[k] || (ks[k] = { n: 0, bad: 0, miss: 0, ms: 0, msN: 0 });
 }
-function recordKey(targetCh, typedCh, hit) {
+function recordKey(targetCh, typedCh, hit, dt) {
   const tk = normKey(targetCh);
   const ck = normKey(typedCh);
   if (ck) {
     const r = keyRec(ck);
     r.n++;
     if (!hit) r.bad++;
+    if (hit && dt >= KEY_MS_MIN && dt <= KEY_MS_MAX) {
+      r.ms = (r.ms || 0) + dt;
+      r.msN = (r.msN || 0) + 1;
+    }
     if (session) {
       session.keyN[ck] = (session.keyN[ck] || 0) + 1;
       if (!hit) session.keyBad[ck] = (session.keyBad[ck] || 0) + 1;
     }
   }
-  if (!hit && tk && tk !== ck) keyRec(tk).miss++;
+  if (!hit && tk && tk !== ck) {
+    const tr = keyRec(tk);
+    tr.miss++;
+    if (ck) {
+      const conf = tr.conf || (tr.conf = {});
+      conf[ck] = (conf[ck] || 0) + 1;
+    }
+  }
+  return ck;
 }
 function keyTotals() {
   const ks = state.keys || {};
   let n = 0, bad = 0, miss = 0, counted = 0;
+  let ms = 0, msN = 0, msCounted = 0;
   Object.keys(ks).forEach((k) => {
     const r = ks[k];
     n += r.n; bad += r.bad; miss += r.miss;
     if (r.n >= KEY_MIN_SAMPLES) counted++;
+    if (r.msN > 0) { ms += r.ms; msN += r.msN; }
+    if (r.msN >= KEY_MIN_SAMPLES) msCounted++;
   });
-  return { n: n, bad: bad, miss: miss, counted: counted, rate: n ? (bad / n) * 100 : null };
+  return {
+    n: n,
+    bad: bad,
+    miss: miss,
+    counted: counted,
+    rate: n ? (bad / n) * 100 : null,
+    ms: ms,
+    msN: msN,
+    msCounted: msCounted,
+    avgMs: msN ? ms / msN : null,
+  };
 }
-function fingerStats() {
-  const ks = state.keys || {};
-  return FINGERS.map((f) => {
-    let n = 0, bad = 0, miss = 0, enough = 0;
-    f.keys.forEach((k) => {
-      const r = ks[k];
-      if (!r || r.n < KEY_MIN_SAMPLES) return;
-      n += r.n; bad += r.bad; miss += r.miss; enough++;
-    });
-    return { id: f.id, name: f.name, n: n, bad: bad, miss: miss, enough: enough, rate: n ? (bad / n) * 100 : null };
-  });
+function topConfusions(r, limit) {
+  if (!r || !r.conf) return [];
+  return Object.keys(r.conf)
+    .filter((k) => r.conf[k] > 0)
+    .sort((a, b) => r.conf[b] - r.conf[a] || a.localeCompare(b))
+    .slice(0, limit || 3)
+    .map((k) => ({ k: k, n: r.conf[k] }));
 }
 function autoPlayOnAppear(mode) {
   if (mode === 'listen') return true;
@@ -171,12 +217,19 @@ const DEFAULT_SETTINGS = {
   voice: 'online-us',
   showLen: true,
   copyBlindMs: 1500,
-  theme: 'auto',
+  skin: 'solari',
+  heatmapOn: true,
+  heatmapStyle: 'flipdot',
+  heatmapAlt: false,
+  heatmapMetric: 'freq',
+  heatmapSound: false,
+  leicaSafelight: false,
 };
 
 function normalizeState(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const rawSet = isObj(s.settings) ? s.settings : {};
   const out = {
     v: 1,
     books: Array.isArray(s.books) ? s.books.filter((b) => b && b.id && b.name) : [],
@@ -186,8 +239,23 @@ function normalizeState(raw) {
     progress: isObj(s.progress) ? s.progress : {},
     keys: normalizeKeys(s.keys),
     daily: isObj(s.daily) ? s.daily : {},
-    settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
+    settings: Object.assign({}, DEFAULT_SETTINGS, rawSet),
   };
+  if (MODES.every((m) => m.id !== out.settings.mode)) out.settings.mode = 'dictation';
+  if (PACES.every((p) => p.id !== out.settings.pace)) out.settings.pace = 'learn';
+  if (ORDERS.every((o) => o.id !== out.settings.order)) out.settings.order = 'seq';
+  if (VOICES.every((v) => v.id !== out.settings.voice)) out.settings.voice = 'online-us';
+  const cnt = Number(out.settings.count);
+  out.settings.count = isNaN(cnt) || cnt < 0 ? 20 : cnt;
+  out.settings.showLen = out.settings.showLen !== false;
+  if (SKIN_IDS.indexOf(out.settings.skin) < 0) out.settings.skin = 'solari';
+  out.settings.heatmapOn = out.settings.heatmapOn !== false;
+  if (HEATMAP_STYLES.indexOf(out.settings.heatmapStyle) < 0) out.settings.heatmapStyle = 'flipdot';
+  out.settings.heatmapAlt = !!out.settings.heatmapAlt;
+  if (HEATMAP_METRICS.indexOf(out.settings.heatmapMetric) < 0) out.settings.heatmapMetric = 'freq';
+  out.settings.heatmapSound = !!out.settings.heatmapSound;
+  out.settings.leicaSafelight = !!out.settings.leicaSafelight;
+  delete out.settings.theme;
   Object.keys(out.added).forEach((k) => { if (!Array.isArray(out.added[k])) delete out.added[k]; });
   // 老数据的进度记录没有新字段（corrected / 自评 q、qt），统一补默认值并把数字洗干净
   const num = (v) => { const n = Number(v); return isFinite(n) && n >= 0 ? Math.floor(n) : 0; };
@@ -218,7 +286,7 @@ function save() {
 /* ---------- 词库模型：基础数据 + 你的增删改 ---------- */
 let model = { books: [], chapters: new Map(), words: new Map() };
 
-function mkWord(id, raw, pos, meaning, example, chapterKey, isBase) {
+function mkWord(id, raw, pos, meaning, example, chapterKey, isBase, ipa, etym) {
   const variants = String(raw || '').split('/').map((x) => x.trim()).filter(Boolean);
   const w = variants[0] || '';
   return {
@@ -228,6 +296,8 @@ function mkWord(id, raw, pos, meaning, example, chapterKey, isBase) {
     pos: pos || '',
     meaning: meaning || '',
     example: example || '',
+    ipa: ipa || '',
+    etym: etym || '',
     ck: chapterKey,
     base: !!isBase,
   };
@@ -235,7 +305,7 @@ function mkWord(id, raw, pos, meaning, example, chapterKey, isBase) {
 function addedGroups(key) {
   const arr = state.added[key];
   if (!arr || !arr.length) return [];
-  const ws = arr.map((t) => mkWord(t[0], t[1], t[2], t[3], t[4], key, false)).filter((w) => w.w);
+  const ws = arr.map((t) => mkWord(t[0], t[1], t[2], t[3], t[4], key, false, t[5], t[6])).filter((w) => w.w);
   return ws.length ? [ws] : [];
 }
 function rebuild() {
@@ -250,7 +320,9 @@ function rebuild() {
           const k = 'b' + t[0];
           const ov = state.overrides[k];
           if (ov && ov.d) return;
-          ws.push(ov ? mkWord(t[0], ov.w, ov.p, ov.m, ov.e, key, true) : mkWord(t[0], t[1], t[2], t[3], t[4], key, true));
+          ws.push(ov
+            ? mkWord(t[0], ov.w, ov.p, ov.m, ov.e, key, true, ov.ipa != null ? ov.ipa : t[5], ov.etym != null ? ov.etym : t[6])
+            : mkWord(t[0], t[1], t[2], t[3], t[4], key, true, t[5], t[6]));
         });
         if (ws.length) groups.push(ws);
       });
@@ -318,13 +390,6 @@ function vocabStats() {
 }
 function wrongWords() { return allWords().filter((w) => isWrong(w.k)).sort((a, b) => P(b.k).t - P(a.k).t); }
 
-/* ---------- 主题 ---------- */
-function applyTheme() {
-  const pref = state.settings.theme;
-  const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-}
-
 /* ---------- 发音：在线真人为主，浏览器朗读兜底 ---------- */
 let audioEl = null;
 function speak(word) {
@@ -354,8 +419,13 @@ function playAudio(w) {
 
 /* ---------- 练习会话 ---------- */
 let session = null;
+let lastReplayLog = [];
 let clockId = 0;
 const ghost = $('#ghost');
+function getReplayLog() {
+  if (session && session.replayLog && session.replayLog.length) return session.replayLog;
+  return lastReplayLog;
+}
 
 function masteredFirst(ws) {
   const yes = [], no = [];
@@ -404,17 +474,18 @@ function isBlinded(s) {
   return s.mode === 'copy' && s.state === 'typing' && !!s.blindOn &&
     (s.typed.length > 0 || Date.now() >= s.blindUntil);
 }
-
 function newGroup() {
   return { n: 0, ok: 0, ms: 0, chars: 0, bestWpm: 0 };
 }
 
-function startSession(scope) {
+function startSession(scope, opts) {
+  const options = opts || {};
   if (session) { clearTimeout(session.timer); clearBlind(session); }
   delete scope.note;
   const words = pickWords(scope);
   if (!words.length) {
-    toast(scope.type === 'wrong' ? '错词本是空的' : '这里没有可练的词');
+    if (!options.silentAuto) toast(scope.type === 'wrong' ? '错词本是空的' : '这里没有可练的词');
+    if (options.silentAuto) { session = null; renderIdle(); }
     return false;
   }
   if (scope.type === 'chapter') { state.settings.bookId = scope.bookId; state.settings.chapterId = scope.chapterId; }
@@ -427,14 +498,17 @@ function startSession(scope) {
     cur: null,
     typed: '',
     state: 'typing',
+    hasTyped: false,
     hinted: false,
     lastResult: '',
     wordStartAt: 0,
+    lastKeyAt: 0,
     activeMs: 0,
     keysOk: 0,
     keysBad: 0,
     keyN: {},
     keyBad: {},
+    replayLog: [],
     chars: 0,
     hints: 0,
     newlyMastered: 0,
@@ -447,6 +521,10 @@ function startSession(scope) {
     bestWpm: 0,
     groupNo: 1,
     group: newGroup(),
+    redoing: false,
+    redoFrom: '',
+    redoTyped: '',
+    redoDone: false,
   };
   $('#idle').classList.add('hidden');
   $('#summary').classList.add('hidden');
@@ -454,12 +532,12 @@ function startSession(scope) {
   $('#keys').classList.remove('hidden');
   save();
   renderSetup();
-  beginWord();
+  beginWord(!!options.silentAuto);
   clearInterval(clockId);
   clockId = setInterval(updateHeadValues, 500);
-  window.scrollTo(0, 0);
-  ghost.focus({ preventScroll: true });
-  if (scope.note) toast(scope.note);
+  if (!options.silentAuto) window.scrollTo(0, 0);
+  if (ui.tab === 'practice') ghost.focus({ preventScroll: true });
+  if (scope.note && !options.silentAuto) toast(scope.note);
   return true;
 }
 
@@ -476,13 +554,14 @@ function startBlind(s) {
   }, ms + 30);
 }
 
-function beginWord() {
+function beginWord(silentAudio) {
   const s = session;
   s.cur = s.words[s.i];
   s.typed = '';
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
+  s.lastKeyAt = 0;
   // 重打标记每个词开始时清零：重打只属于上一个词
   s.redoing = false;
   s.redoFrom = '';
@@ -490,8 +569,9 @@ function beginWord() {
   s.redoDone = false;
   startBlind(s);
   ghost.value = '';
+  skinOnWordChange(s);
   renderStage();
-  if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
+  if (!silentAudio && autoPlayOnAppear(s.mode)) playAudio(s.cur);
 }
 
 function elapsedMs() {
@@ -511,36 +591,54 @@ function bestVariant(typed) {
   return best;
 }
 const matches = (v) => session.cur.v.some((x) => x.toLowerCase() === v.toLowerCase());
-function markStart() { if (!session.wordStartAt) session.wordStartAt = Date.now(); }
+function markStart() {
+  if (!session) return;
+  if (!session.wordStartAt) session.wordStartAt = Date.now();
+  if (!session.hasTyped) {
+    session.hasTyped = true;
+    syncPracticeChrome();
+  }
+}
 
 /* ---------- 渲染练习区 ---------- */
+function syncPracticeChrome() {
+  const shell = $('#practiceShell');
+  const activelyTyping = !!session && session.state === 'typing' && !!session.hasTyped;
+  if (shell) shell.classList.toggle('is-typing', activelyTyping);
+  syncPracticeHeatDock();
+}
+
 function renderStage() {
   const s = session;
   if (!s) return;
   $('#stage').setAttribute('data-mode', s.mode);
+  $('#stage').setAttribute('data-state', s.state);
+  skinRenderStageChrome(s);
   renderHead();
   renderPrompt();
   renderSlots();
   renderFeedback();
   const rateKeys = '<span><kbd>1</kbd>–<kbd>4</kbd> 自评</span>';
-  const textKeys = '<span><kbd>空格</kbd> 重播发音</span><span><kbd>R</kbd> 不看答案重打</span>';
+  const textKeys = '<span><kbd>空格</kbd> 重播</span><span><kbd>R</kbd> 重打</span>';
+  const skinKeys = '<span><kbd>Alt</kbd>+<kbd>H</kbd> 热力</span><span><kbd>Alt</kbd>+<kbd>T</kbd> 换肤</span>';
   $('#keys').innerHTML = s.state === 'rewrite'
-    ? '<span><kbd>Tab</kbd> 填一个字母</span><span>照着答案打对才进下一词</span>' +
-      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' + rateKeys
-    : '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
-      '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' +
-      (canBindTextKeys(s) ? textKeys + rateKeys : '');
+    ? '<span><kbd>Tab</kbd> 填字母</span><span>照着答案打对才进下一词</span>' +
+      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 发音</span>' + rateKeys + skinKeys
+    : '<span><kbd>Tab</kbd> 提示</span><span><kbd>Enter</kbd> 提交/继续</span>' +
+      '<span><kbd>Esc</kbd> 看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 发音</span>' +
+      (canBindTextKeys(s) ? textKeys + rateKeys : '') + skinKeys;
+  syncPracticeChrome();
 }
 
 function renderHead() {
   $('#stageHead').innerHTML =
     '<div class="stat"><b id="hProg">0 / 0</b><span>进度</span></div>' +
-    '<div class="stat"><b id="hAcc">100%</b><span>键位准确率</span></div>' +
+    '<div class="stat"><b id="hAcc">100%</b><span>准确率</span></div>' +
     '<div class="stat"><b id="hWpm">0</b><span>WPM</span></div>' +
     '<div class="stat"><b id="hTime">0:00</b><span>用时</span></div>' +
     '<div class="stat"><b id="hCombo">0</b><span>连击</span></div>' +
     '<div class="stage-actions"><button type="button" class="btn sm" id="btnAgain">重新开始</button>' +
-    '<button type="button" class="btn sm" id="btnQuit">结束</button></div>';
+    '<button type="button" class="btn sm" id="btnQuit">结束本轮</button></div>';
   updateHeadValues();
 }
 function updateHeadValues() {
@@ -552,11 +650,26 @@ function updateHeadValues() {
   const chars = s.chars + (s.state === 'typing' ? s.typed.length : 0);
   const wpm = ms > 1500 ? Math.round((chars / 5) / (ms / 60000)) : 0;
   if (wpm > s.bestWpm) s.bestWpm = wpm;
-  setText('#hProg', Math.min(s.i + 1, s.words.length) + ' / ' + s.words.length);
+  const progTxt = Math.min(s.i + 1, s.words.length) + ' / ' + s.words.length;
+  setText('#hProg', progTxt);
   setText('#hAcc', acc + '%');
   setText('#hWpm', String(wpm));
   setText('#hTime', fmtTime(ms));
   setText('#hCombo', String(s.combo));
+  setText('#cProg', progTxt);
+  setText('#cAcc', acc + '%');
+  setText('#cWpm', String(wpm));
+  const doneCount = s.state === 'done' ? s.words.length : s.results.length;
+  skinUpdateTelemetry({
+    i: s.i,
+    total: s.words.length,
+    doneCount: doneCount,
+    acc: acc,
+    wpm: wpm,
+    ms: ms,
+    state: s.state,
+    hasTyped: s.hasTyped,
+  });
 }
 
 const meaningHtml = (w, big) =>
@@ -596,9 +709,7 @@ function renderSlots() {
   // 遮住时只画已经敲出来的字母，不泄露词长
   const n = isBlinded(s) ? s.typed.length : Math.max(target.length, s.typed.length);
   const showLen = mode === 'copy' || state.settings.showLen;
-  // 关掉「显示字母长度」时标成 0，CSS 里兜底不画任何占位
-  $('#slots').setAttribute('data-len-hint', showLen ? '1' : '0');
-  let html = '';
+  const items = [];
   for (let i = 0; i < n; i++) {
     const t = target[i];
     const c = s.typed[i];
@@ -620,31 +731,53 @@ function renderSlots() {
     } else {
       cls = 'bad'; ch = mode === 'copy' ? (t == null ? c : t) : c;
     }
-    html += '<span class="ch ' + cls + (ch === ' ' ? ' sp' : '') + '">' + (ch === ' ' ? '&nbsp;' : esc(ch)) + '</span>';
-    if ((s.state === 'typing' || s.state === 'rewrite') && i === s.typed.length - 1) html += '<span class="caret"></span>';
+    items.push({ idx: i, cls: cls, ch: ch, isSp: ch === ' ' });
   }
-  if ((s.state === 'typing' || s.state === 'rewrite') && s.typed.length === 0) html = '<span class="caret"></span>' + html;
-  $('#slots').innerHTML = html;
+  const el = $('#slots');
+  el.setAttribute('data-len-hint', showLen ? '1' : '0');
+  const effLen = Math.max(items.length, target.length);
+  el.style.setProperty('--word-len', String(effLen));
+  const tier = effLen >= 19 ? 'xlong' : effLen >= 14 ? 'long' : effLen >= 10 ? 'med' : 'normal';
+  el.setAttribute('data-len-tier', tier);
+  el.setAttribute('data-has-space', target.indexOf(' ') >= 0 ? '1' : '0');
+
+  const customHtml = skinRenderSlotsHtml(items, s);
+  if (customHtml != null) {
+    el.innerHTML = customHtml;
+    return;
+  }
+
+  let html = '';
+  const activeInput = s.state === 'typing' || s.state === 'rewrite';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    html += '<span class="ch ' + it.cls + (it.isSp ? ' sp' : '') + '">' + (it.isSp ? '&nbsp;' : esc(it.ch)) + '</span>';
+    if (activeInput && it.idx === s.typed.length - 1) html += '<span class="caret"></span>';
+  }
+  if (activeInput && s.typed.length === 0) html = '<span class="caret"></span>' + html;
+  el.innerHTML = html;
 }
 
 function renderFeedback() {
   const s = session;
   const el = $('#feedback');
-  const missText = s.lastResult === 'skip' ? '不会，已加入错词本'
-    : s.lastResult === 'hint' ? '用了提示，记为待复习'
-    : '拼错了，已加入错词本';
+  const isHint = s.lastResult === 'hint';
+  const missText = s.lastResult === 'skip'
+    ? '不会，已加入错词本'
+    : isHint
+      ? '用了提示，记为待复习'
+      : '拼错了，已加入错词本';
   if (s.state === 'wait') {
-    el.className = 'feedback bad';
+    el.className = isHint ? 'feedback warn' : 'feedback bad';
     el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>' +
       (s.redoDone ? '已重打一遍，按 Enter 继续' : '按 Enter 继续');
   } else if (s.state === 'rewrite') {
-    el.className = 'feedback bad';
+    el.className = isHint ? 'feedback warn' : 'feedback bad';
     el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
     // 走到 reveal 一定是没用提示的（用了提示会进 rewrite / wait），所以这里只有两种文案
-    el.textContent = (s.redoDone ? '重打完成' : '正确') +
-      (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+    el.textContent = (s.redoDone ? '重打完成' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
   } else if (s.redoing) {
     el.className = 'feedback';
     el.textContent = '不看答案，再打一遍 · Esc 回到刚才';
@@ -669,7 +802,9 @@ function renderIdle() {
     '<div class="big">⌨️</div>' +
     '<h2>' + (c ? esc(c.name) : '还没有可练的章节') + '</h2>' +
     '<p>' + (st ? '共 ' + st.total + ' 词，已掌握 ' + st.mastered + '，待复习 ' + st.wrong : '先去「词库」添加或导入单词') + '</p>' +
-    '<button type="button" class="btn primary" id="btnStartBig">开始练习</button>';
+    (st && st.total ? '<button type="button" class="btn primary" id="btnStartBig">开始练习</button>' : '');
+  skinRenderStageChrome(null);
+  syncPracticeChrome();
 }
 
 function renderGroup() {
@@ -687,6 +822,8 @@ function renderGroup() {
     '<div class="cell"><b>' + fmtTime(g.ms) + '</b><span>用时</span></div></div>' +
     '<div class="acts"><button type="button" class="btn primary" id="btnGroupGo">继续（Enter）</button>' +
     '<button type="button" class="btn" id="btnGroupQuit">结束本轮</button></div>';
+  skinRenderStageChrome(s);
+  syncPracticeChrome();
 }
 
 function renderSummary() {
@@ -725,6 +862,8 @@ function renderSummary() {
   $('#keys').classList.add('hidden');
   $('#summary').classList.remove('hidden');
   $('#summary').innerHTML = html;
+  skinRenderStageChrome(s);
+  syncPracticeChrome();
 }
 
 /* ---------- 判分与推进 ---------- */
@@ -810,8 +949,6 @@ function shakeSlots() {
 }
 
 /* ---------- 停顿窗口：答完或答错后停下来等你的那段时间 ---------- */
-// 1–4 自评在三种停顿态都能用（单词里不会有数字）；
-// 空格和 R 会和打字冲突，只在 wait / reveal 里绑定，rewrite 要照着答案打字。
 function inPause(s) {
   return !!s && (s.state === 'wait' || s.state === 'reveal' || s.state === 'rewrite');
 }
@@ -822,8 +959,6 @@ function redoWord() {
   const s = session;
   if (!canBindTextKeys(s)) return;
   clearTimeout(s.timer);
-  // 重打只是把刚才那个词再打一遍：记下从哪个停顿态来的、原先打了什么，
-  // 期间不判分、不记击键统计；打完回到原来的停顿态，Esc 则放弃重打。
   s.redoing = true;
   s.redoFrom = s.state;
   s.redoTyped = s.typed;
@@ -831,20 +966,20 @@ function redoWord() {
   s.state = 'typing';
   s.typed = '';
   s.wordStartAt = 0;
+  s.lastKeyAt = 0;
   startBlind(s);
   ghost.value = '';
   renderStage();
   ghost.focus({ preventScroll: true });
   toast('不看答案，再打一遍');
 }
-/* 重打完成：不写进度、不进结果、不算连击、不进本组统计，只回到原来的停顿态。
- * 速度模式本来就不停顿，重打对了就直接推进。 */
 function finishRedo() {
   const s = session;
   if (!s || !s.redoing) return;
   s.redoing = false;
   s.redoDone = true;
   s.wordStartAt = 0;
+  s.lastKeyAt = 0;
   clearBlind(s);
   if (state.settings.pace === 'speed') {
     save();
@@ -855,11 +990,11 @@ function finishRedo() {
   ghost.value = s.typed;
   renderStage();
 }
-/* 放弃重打：回到原来的停顿态，原先打的内容原样恢复。 */
 function cancelRedo() {
   const s = session;
   if (!s || !s.redoing) return;
   s.redoing = false;
+  s.lastKeyAt = 0;
   clearBlind(s);
   s.state = s.redoFrom || 'reveal';
   s.typed = s.redoTyped;
@@ -880,7 +1015,6 @@ function rateWord(q) {
   save();
   toast('自评：' + item.name);
 }
-
 function continueGroup() {
   const s = session;
   if (!s || s.state !== 'group') return;
@@ -892,9 +1026,6 @@ function continueGroup() {
   nextWord();
   ghost.focus({ preventScroll: true });
 }
-
-/* 推进一步：速度模式下每满一组先停下来给小结，否则直接进下一词。
- * 答对、纠正重写完成、停顿窗口按 Enter / Esc 推进都走这里，组小结就不会被漏掉。 */
 function advance() {
   const s = session;
   if (!s) return;
@@ -906,14 +1037,13 @@ function advance() {
   }
   nextWord();
 }
-
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
   clearBlind(s);
   if (s.i + 1 >= s.words.length) { endSession(); return; }
   s.i++;
-  beginWord();
+  beginWord(false);
 }
 function endSession() {
   const s = session;
@@ -971,20 +1101,20 @@ function hint() {
   s.typed = target.slice(0, Math.min(i + 1, target.length));
   ghost.value = s.typed;
   if (s.redoing) {
-    // 重打期间不再送提示：Tab 只把字母填上，不记提示，也不算用了提示
     renderSlots();
     if (matches(s.typed)) finishRedo();
     return;
   }
   if (s.state === 'rewrite') {
-    // 答案本来就显示着，Tab 只是帮一个字一个字地填
     renderSlots();
     if (matches(s.typed)) completeRewrite();
     return;
   }
   s.hinted = true;
   s.hints++;
+  s.lastKeyAt = 0;
   markStart();
+  skinOnKeystroke(normKey(s.typed[s.typed.length - 1] || ''), true, false);
   renderSlots();
   updateHeadValues();
   if (matches(s.typed)) finishWord('ok');
@@ -992,9 +1122,29 @@ function hint() {
 
 /* ---------- 输入 ---------- */
 let composing = false;
-ghost.addEventListener('compositionstart', () => { composing = true; });
+let shortcutGuard = null;
+function suppressShortcutKey(key) {
+  if (!key || key.length !== 1) return;
+  shortcutGuard = { key: key.toLowerCase(), until: Date.now() + 250 };
+}
+function clearShortcutGuard(key) {
+  if (!shortcutGuard) return;
+  if (!key || String(key).toLowerCase() === shortcutGuard.key) shortcutGuard = null;
+}
+ghost.addEventListener('beforeinput', (e) => {
+  if (!shortcutGuard) return;
+  if (Date.now() > shortcutGuard.until) { shortcutGuard = null; return; }
+  if (e.data && e.data.toLowerCase() === shortcutGuard.key) {
+    e.preventDefault();
+  }
+});
+ghost.addEventListener('compositionstart', () => {
+  composing = true;
+  if (session) session.lastKeyAt = 0;
+});
 ghost.addEventListener('compositionend', () => {
   composing = false;
+  if (session) session.lastKeyAt = 0;
   setTimeout(() => {
     ghost.value = session ? session.typed : '';
     toast('检测到中文输入法，请切到英文');
@@ -1006,6 +1156,16 @@ ghost.addEventListener('input', (e) => {
   if (composing || e.isComposing) return;
   if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
+  if (shortcutGuard) {
+    if (Date.now() > shortcutGuard.until) {
+      shortcutGuard = null;
+    } else if (v.length === s.typed.length + 1 && v.slice(0, s.typed.length) === s.typed &&
+               v.slice(-1).toLowerCase() === shortcutGuard.key) {
+      ghost.value = s.typed;
+      shortcutGuard = null;
+      return;
+    }
+  }
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
@@ -1035,21 +1195,43 @@ ghost.addEventListener('input', (e) => {
     return;
   }
   const prev = s.typed;
+  const now = Date.now();
   if (v.length > prev.length) {
+    const singleAppend = v.length === prev.length + 1 && v.slice(0, prev.length) === prev;
     const target = bestVariant(prev);
     let bad = false;
+    let lastCk = '';
     for (let j = prev.length; j < v.length; j++) {
       const t = target[j];
       const hit = t != null && v[j].toLowerCase() === t.toLowerCase();
       if (hit) s.keysOk++;
       else { s.keysBad++; bad = true; }
-      if (s.mode === 'copy') recordKey(t, v[j], hit);
+      const ck = normKey(v[j]);
+      if (ck) lastCk = ck;
+      if (s.mode === 'copy') {
+        let dt = 0;
+        if (singleAppend && hit && s.lastKeyAt) {
+          const d = now - s.lastKeyAt;
+          if (d >= KEY_MS_MIN && d <= KEY_MS_MAX) dt = d;
+        }
+        recordKey(t, v[j], hit, dt);
+        if (ck) {
+          s.replayLog.push({ k: ck, hit: !!hit, t: now });
+          lastReplayLog = s.replayLog;
+        }
+        s.lastKeyAt = (singleAppend && hit && ck) ? now : 0;
+      }
+      if (ck && state.settings.heatmapOn) heatmapPulse(ck, hit);
     }
     markStart();
+    skinOnKeystroke(lastCk, !bad, false);
     if (bad) {
       s.blindOn = false; // 敲错就把单词重新显示出来（跟打不记记忆，不算提示）
       shakeSlots();
     }
+  } else {
+    if (s.mode === 'copy') s.lastKeyAt = 0;
+    if (v.length < prev.length) skinOnKeystroke('', true, true);
   }
   s.typed = v;
   renderSlots();
@@ -1059,5 +1241,6 @@ ghost.addEventListener('input', (e) => {
 });
 ghost.addEventListener('focus', () => $('#focusTip').classList.add('hidden'));
 ghost.addEventListener('blur', () => {
-  if (session && session.state !== 'done') $('#focusTip').classList.remove('hidden');
+  if (session) session.lastKeyAt = 0;
+  if (session && session.state !== 'done' && session.state !== 'group' && !modalOpen() && !ui.drawerOpen) $('#focusTip').classList.remove('hidden');
 });

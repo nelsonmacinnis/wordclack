@@ -1,11 +1,12 @@
 /* ============================================================
- * 打字背单词 · 弹窗 / 词条编辑 / 导入导出
+ * wordclack · 弹窗 / 词条编辑 / 导入导出
  * 导入统一走「候选词列表 → 人工校对 → 入库」，以后接拍照识别时
  * 只需要把识别结果塞进同一个候选列表，主干不用改。
  * ============================================================ */
 
 const modalOpen = () => !$('#modalBackdrop').classList.contains('hidden');
 function openModal(html) {
+  closeSkinMenu(false);
   $('#modal').innerHTML = html;
   $('#modalBackdrop').classList.remove('hidden');
   const first = $('#modal input[type=text]');
@@ -14,7 +15,9 @@ function openModal(html) {
 function closeModal() {
   $('#modalBackdrop').classList.add('hidden');
   $('#modal').innerHTML = '';
-  if (session && session.state !== 'done') ghost.focus({ preventScroll: true });
+  if (ui.tab === 'practice' && session && session.state !== 'done' && !ui.drawerOpen) {
+    ghost.focus({ preventScroll: true });
+  }
 }
 function confirmDialog(text, yesLabel, onYes) {
   openModal('<h3>请确认</h3><div class="hint">' + esc(text) + '</div>' +
@@ -29,7 +32,9 @@ function refreshAll() {
   if (ui.tab === 'library') renderLibrary();
   if (ui.tab === 'wrong') renderWrong();
   if (ui.tab === 'stats') renderStats();
-  if (ui.tab === 'practice' && !session) renderIdle();
+  if (ui.tab === 'practice' && !session) {
+    if (!startFromSetup({ silentAuto: true })) renderIdle();
+  }
 }
 
 /* ---------- 词条增删改 ---------- */
@@ -199,7 +204,7 @@ function openImportModal() {
     '<h3>导入单词</h3>' +
     '<div class="hint">每行一条：<code>单词|词性|释义|例句</code>，也支持 Tab 分隔和 CSV。<br>' +
     '以 <code>#</code> 开头的行是章节名，例如 <code># 我的错词</code>。<br>' +
-    '也可以选文件：TXT / CSV / JSON（JSON 支持本工具导出的备份）。<br>' +
+    '也可以选文件：TXT / CSV / JSON（JSON 支持本工具导出的备份，兼容 v1 与 def151b 旧备份）。<br>' +
     'JSON 里带多本词书（books 数组）时，会为每本新建独立词表。</div>' +
     '<label class="f"><span>粘贴文本</span><textarea id="mText" placeholder="# 我的错词&#10;jeopardise/jeopardize|v.|危及；损害|The storm jeopardised the crops.&#10;arid|adj.|干旱的"></textarea></label>' +
     '<label class="f"><span>或选择文件</span><input type="file" id="mFile" accept=".txt,.csv,.json,text/plain,text/csv,application/json"></label>' +
@@ -378,7 +383,7 @@ function openExportModal() {
   const c = model.chapters.get(ui.libChapter);
   openModal(
     '<h3>导出</h3>' +
-    '<div class="hint"><b>备份全部</b>：一个 JSON 文件，包含你的词库改动和全部学习进度。换电脑或清缓存后，用「导入」选它就能恢复。建议定期备份。</div>' +
+    '<div class="hint"><b>备份全部</b>：一个 JSON 文件，包含你的词库改动、全部学习进度、按键统计与皮肤偏好。换电脑或清缓存后，用「导入」选它就能恢复。建议定期备份。</div>' +
     '<button type="button" class="btn primary block" id="mBackup" style="margin-bottom:16px">备份全部（JSON）</button>' +
     '<div class="hint"><b>导出当前章节</b>：纯文本，<code>单词|词性|释义|例句</code> 格式，方便分享或再导入。</div>' +
     '<button type="button" class="btn block" id="mChapter"' + (c ? '' : ' disabled') + '>导出「' + esc(c ? c.name : '未选择章节') + '」（TXT）</button>' +
@@ -401,19 +406,30 @@ function openExportModal() {
 }
 function restoreBackup(raw) {
   confirmDialog('恢复备份会覆盖当前的词库改动和学习进度，确定继续吗？', '恢复备份', () => {
-    const theme = state.settings.theme;
+    const prevSkin = state.settings.skin;
+    const prevSafe = state.settings.leicaSafelight;
+    const hasBackupSkin = raw && raw.settings && SKIN_IDS.indexOf(raw.settings.skin) >= 0;
     state = normalizeState(raw);
-    state.settings.theme = theme;
+    if (!hasBackupSkin) {
+      state.settings.skin = prevSkin;
+      state.settings.leicaSafelight = prevSafe;
+    }
+    statsKey = '';
+    statsHoverKey = '';
+    heatmapStopReplay(true);
+    clearBlind(session);
     session = null;
     clearInterval(clockId);
     save();
     rebuild();
+    applySkin();
     renderSetup();
-    renderIdle();
     renderBadge();
+    if (!startFromSetup({ silentAuto: true })) renderIdle();
     if (ui.tab === 'library') renderLibrary();
     if (ui.tab === 'wrong') renderWrong();
     if (ui.tab === 'stats') renderStats();
+    heatmapSync();
     toast('备份已恢复');
   });
 }
