@@ -15,12 +15,16 @@ document.addEventListener('keydown', (e) => {
   }
   if (session && session.state !== 'done') {
     if (inField()) return;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (e.key === 'Tab') { e.preventDefault(); hint(); }
     else if (e.key === 'Enter') { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); giveUp(); }
     else if (e.altKey && e.code === 'KeyS') { e.preventDefault(); playAudio(session.cur); }
     else if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); playAudio(session.cur); }
-    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ghost.focus({ preventScroll: true });
+    else if (plain && canBindTextKeys(session) && e.key === ' ') { e.preventDefault(); playAudio(session.cur); }
+    else if (plain && canBindTextKeys(session) && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); redoWord(); }
+    else if (plain && inPause(session) && /^[1-4]$/.test(e.key)) { e.preventDefault(); rateWord(Number(e.key)); }
+    else if (e.key.length === 1 && plain) ghost.focus({ preventScroll: true });
     return;
   }
   if (ui.tab === 'practice' && !session && e.key === 'Enter' && !inField()) {

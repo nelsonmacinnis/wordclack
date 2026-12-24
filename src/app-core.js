@@ -61,6 +61,12 @@ const BLIND_OPTIONS = [
   { id: 2500, name: '看 2.5 秒' },
   { id: 4000, name: '看 4 秒' },
 ];
+const SELF_RATINGS = [
+  { q: 1, name: '完全不会' },
+  { q: 2, name: '很生疏' },
+  { q: 3, name: '有点印象' },
+  { q: 4, name: '记住了' },
+];
 
 /* ---------- 按键统计（只统计英文跟打） ---------- */
 const KEY_MIN_SAMPLES = 30; // 击键次数低于这个值的键灰显
@@ -152,7 +158,7 @@ function autoPlayOnAppear(mode) {
 /* ---------- 状态（localStorage） ---------- */
 const BASE = JSON.parse($('#base-data').textContent);
 const LS_KEY = 'dazi-vocab-state-v1';
-const ZERO = { c: 0, w: 0, s: 0, t: 0 };
+const ZERO = { c: 0, w: 0, s: 0, t: 0, corrected: 0, q: 0, qt: 0 };
 const DEFAULT_SETTINGS = {
   bookId: BASE.books[0].id,
   chapterId: BASE.books[0].chapters[0].id,
@@ -181,6 +187,16 @@ function normalizeState(raw) {
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
   Object.keys(out.added).forEach((k) => { if (!Array.isArray(out.added[k])) delete out.added[k]; });
+  // 老数据的进度记录没有新字段（corrected / 自评 q、qt），统一补默认值并把数字洗干净
+  const num = (v) => { const n = Number(v); return isFinite(n) && n >= 0 ? Math.floor(n) : 0; };
+  Object.keys(out.progress).forEach((k) => {
+    const p = out.progress[k];
+    if (!isObj(p)) { delete out.progress[k]; return; }
+    p.c = num(p.c); p.w = num(p.w); p.s = num(p.s); p.t = num(p.t);
+    p.corrected = num(p.corrected);
+    p.q = Math.min(4, num(p.q)); // 自评 1–4，0 = 没评过
+    p.qt = num(p.qt);
+  });
   const blind = Number(out.settings.copyBlindMs);
   out.settings.copyBlindMs = isFinite(blind) && blind >= 0
     ? Math.min(10000, Math.round(blind))
@@ -428,6 +444,19 @@ function startSession(scope) {
   return true;
 }
 
+function startBlind(s) {
+  clearBlind(s);
+  const ms = s.mode === 'copy' ? blindMs() : 0;
+  if (!ms) return;
+  s.blindOn = true;
+  s.blindUntil = Date.now() + ms;
+  s.blindTimer = setTimeout(() => {
+    if (session !== s || s.state !== 'typing') return;
+    renderSlots();
+    renderFeedback();
+  }, ms + 30);
+}
+
 function beginWord() {
   const s = session;
   s.cur = s.words[s.i];
@@ -435,17 +464,7 @@ function beginWord() {
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
-  clearBlind(s);
-  const ms = s.mode === 'copy' ? blindMs() : 0;
-  if (ms) {
-    s.blindOn = true;
-    s.blindUntil = Date.now() + ms;
-    s.blindTimer = setTimeout(() => {
-      if (session !== s || s.state !== 'typing') return;
-      renderSlots();
-      renderFeedback();
-    }, ms + 30);
-  }
+  startBlind(s);
   ghost.value = '';
   renderStage();
   if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
@@ -479,11 +498,14 @@ function renderStage() {
   renderPrompt();
   renderSlots();
   renderFeedback();
+  const rateKeys = '<span><kbd>1</kbd>–<kbd>4</kbd> 自评</span>';
+  const textKeys = '<span><kbd>空格</kbd> 重播发音</span><span><kbd>R</kbd> 不看答案重打</span>';
   $('#keys').innerHTML = s.state === 'rewrite'
     ? '<span><kbd>Tab</kbd> 填一个字母</span><span>照着答案打对才进下一词</span>' +
-      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>'
+      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' + rateKeys
     : '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
-      '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>';
+      '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' +
+      (canBindTextKeys(s) ? textKeys + rateKeys : '');
 }
 
 function renderHead() {
@@ -578,14 +600,15 @@ function renderSlots() {
 function renderFeedback() {
   const s = session;
   const el = $('#feedback');
+  const missText = s.lastResult === 'skip' ? '不会，已加入错词本'
+    : s.lastResult === 'hint' ? '用了提示，记为待复习'
+    : '拼错了，已加入错词本';
   if (s.state === 'wait') {
     el.className = 'feedback bad';
-    el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
-      '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
   } else if (s.state === 'rewrite') {
     el.className = 'feedback bad';
-    el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
-      '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
     el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
@@ -710,6 +733,43 @@ function shakeSlots() {
   el.classList.remove('shake');
   void el.offsetWidth;
   el.classList.add('shake');
+}
+
+/* ---------- 停顿窗口：答完或答错后停下来等你的那段时间 ---------- */
+// 1–4 自评在三种停顿态都能用（单词里不会有数字）；
+// 空格和 R 会和打字冲突，只在 wait / reveal 里绑定，rewrite 要照着答案打字。
+function inPause(s) {
+  return !!s && (s.state === 'wait' || s.state === 'reveal' || s.state === 'rewrite');
+}
+function canBindTextKeys(s) {
+  return !!s && (s.state === 'wait' || s.state === 'reveal');
+}
+function redoWord() {
+  const s = session;
+  if (!canBindTextKeys(s)) return;
+  clearTimeout(s.timer);
+  s.state = 'typing';
+  s.typed = '';
+  s.hinted = false;
+  s.wordStartAt = 0;
+  startBlind(s);
+  ghost.value = '';
+  renderStage();
+  ghost.focus({ preventScroll: true });
+  toast('不看答案，再打一遍');
+}
+function rateWord(q) {
+  const s = session;
+  if (!inPause(s)) return;
+  if (s.mode === 'copy') { toast('跟打不记记忆，不用自评'); return; }
+  const item = SELF_RATINGS.find((x) => x.q === q);
+  if (!item) return;
+  const w = s.cur;
+  const rec = state.progress[w.k] || (state.progress[w.k] = Object.assign({}, ZERO));
+  rec.q = q;
+  rec.qt = Date.now();
+  save();
+  toast('自评：' + item.name);
 }
 
 function nextWord() {
