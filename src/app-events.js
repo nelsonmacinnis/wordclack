@@ -114,8 +114,23 @@ $('#drawer').addEventListener('change', (e) => {
     s.showLen = t.checked;
     save();
     if (session && session.state !== 'done') renderSlots();
+  } else if (t.id === 'setShowIpa') {
+    s.showIpa = t.checked;
+    save();
+    if (session && session.state !== 'done') renderPrompt();
+  } else if (t.id === 'setShowEtym') {
+    s.showEtym = t.checked;
+    save();
+    if (session && session.state !== 'done') renderPrompt();
   } else if (t.id === 'setBlind') {
     s.copyBlindMs = Number(t.value); save();
+    if (session && session.state === 'typing' && session.mode === 'copy') {
+      if (!blindMs()) clearBlind(session);
+      else if (!session.typed) startBlind(session);
+      renderPrompt();
+      renderSlots();
+      renderFeedback();
+    }
   } else if (t.id === 'setLeicaSafe') {
     toggleLeicaSafelight(t.checked);
   } else if (t.id === 'setHeatOn') {
@@ -178,13 +193,15 @@ $('#ctrlBar').addEventListener('click', (e) => {
   if (modeBtn) {
     const nextMode = modeBtn.getAttribute('data-mode');
     state.settings.mode = nextMode;
-    save();
-    renderCtrlBar();
     if (session && session.state !== 'done') {
       session.mode = nextMode;
       if (session.scope) session.scope.mode = nextMode;
       session.lastKeyAt = 0;
       clearBlind(session);
+    }
+    save();
+    renderCtrlBar();
+    if (session && session.state !== 'done') {
       renderStage();
       if (session.state === 'typing' && autoPlayOnAppear(nextMode)) playAudio(session.cur);
     }
@@ -199,6 +216,11 @@ $('#ctrlBar').addEventListener('click', (e) => {
     if (ui.drawerOpen) renderDrawer();
     if (session && session.state !== 'done') { clearBlind(session); renderStage(); }
     restoreTypingFocus();
+    return;
+  }
+  if (e.target.closest('#btnDueReview')) {
+    const dueMode = state.settings.mode === 'copy' ? 'dictation' : state.settings.mode;
+    startSession({ type: 'due', mode: dueMode, count: state.settings.count });
     return;
   }
   if (e.target.closest('#btnMoreSettings')) {
@@ -292,6 +314,11 @@ $('#stage').addEventListener('click', (e) => {
   else if (id === 'btnSumWrong') {
     const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
+  } else if (id === 'btnSumWeakKeys') {
+    const keys = (btn.getAttribute('data-keys') || '').split(',').filter((k) => /^[a-z]$/.test(k));
+    if (keys.length) {
+      startSession({ type: 'weak-keys', targetKeys: keys, mode: 'copy', count: state.settings.count || 20 });
+    }
   } else if (id === 'btnSumAgain') startSession(session.scope);
   else if (id === 'btnSumIdle') { openDrawer(); }
   else if (id === 'btnGroupGo') continueGroup();
@@ -434,6 +461,36 @@ $('#view-stats').addEventListener('click', (e) => {
   if (handleHeatControlClick(e, false)) return;
   if (e.target.closest('#btnReplayWave')) {
     heatmapStartReplay();
+    return;
+  }
+  if (e.target.closest('#btnStatsDueReview')) {
+    const dueMode = state.settings.mode === 'copy' ? 'dictation' : state.settings.mode;
+    showTab('practice');
+    startSession({ type: 'due', mode: dueMode, count: state.settings.count });
+    return;
+  }
+  const wkTag = e.target.closest('[data-wk-key]');
+  if (wkTag) {
+    const k = wkTag.getAttribute('data-wk-key') || '';
+    statsKey = statsKey === k ? '' : k;
+    if (hmViews.stats) { hmViews.stats.selectedKey = statsKey; hmViews.stats.wake(); }
+    updateStatsRead();
+    updateWeakKeyUi();
+    return;
+  }
+  if (e.target.closest('#btnWeakDrill')) {
+    const ws = statsWeakState();
+    if (!ws.diag.hasAny) {
+      toast('还没有英文跟打记录，先去跟打模式练一轮吧');
+      return;
+    }
+    const targetKeys = ws.selAlpha ? [ws.selAlpha] : ws.diag.top.slice(0, 5).map((x) => x.k);
+    if (!targetKeys.length) {
+      toast('样本积累中，再多跟打几词或点击画布指定单键');
+      return;
+    }
+    showTab('practice');
+    startSession({ type: 'weak-keys', targetKeys: targetKeys, mode: 'copy', count: state.settings.count || 20 });
     return;
   }
   if (e.target.closest('#btnReopenHeat')) {

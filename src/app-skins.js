@@ -362,6 +362,11 @@ function chapterLabelForSkin(s) {
   const chapKey = (s && s.scope && s.scope.type === 'chapter')
     ? s.scope.key
     : (state.settings.bookId + '/' + state.settings.chapterId);
+  if (s && s.scope && s.scope.type === 'due') return '今日到期复习';
+  if (s && s.scope && s.scope.type === 'weak-keys') {
+    const ks = (s.scope.targetKeys || []).filter((k) => /^[a-z]$/.test(k)).slice(0, 5);
+    return ks.length ? ('弱键特训 · ' + ks.map((k) => k.toUpperCase()).join(' / ')) : '弱键特训';
+  }
   if (s && s.scope && s.scope.type === 'wrong') return '错词本专项';
   if (s && s.scope && s.scope.type === 'words') return '本轮错词复练';
   const c = model.chapters.get(chapKey);

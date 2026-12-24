@@ -27,13 +27,24 @@ function confirmDialog(text, yesLabel, onYes) {
 }
 function refreshAll() {
   rebuild();
+  if (session && session.cur) {
+    const updated = model.words.get(session.cur.k);
+    if (updated) session.cur = updated;
+    if (Array.isArray(session.words)) {
+      session.words = session.words.map((x) => model.words.get(x.k) || x);
+    }
+  }
   renderSetup();
   renderBadge();
   if (ui.tab === 'library') renderLibrary();
   if (ui.tab === 'wrong') renderWrong();
   if (ui.tab === 'stats') renderStats();
-  if (ui.tab === 'practice' && !session) {
-    if (!startFromSetup({ silentAuto: true })) renderIdle();
+  if (ui.tab === 'practice') {
+    if (!session) {
+      if (!startFromSetup({ silentAuto: true })) renderIdle();
+    } else if (session.state !== 'done') {
+      renderPrompt();
+    }
   }
 }
 
@@ -44,16 +55,22 @@ function openWordModal(w, chapterKey) {
     '<h3>' + (isNew ? '新增单词' : '编辑单词') + '</h3>' +
     '<label class="f"><span>单词（英美拼写变体用 / 分隔，如 jeopardise/jeopardize）</span>' +
     '<input type="text" id="mWord" value="' + (w ? esc(w.v.join('/')) : '') + '"></label>' +
+    '<div class="row2">' +
     '<label class="f"><span>词性</span><input type="text" id="mPos" value="' + (w ? esc(w.pos) : '') + '" placeholder="n. / v. / adj."></label>' +
+    '<label class="f"><span>音标 IPA（可选）</span><input type="text" id="mIpa" value="' + (w ? esc(w.ipa) : '') + '" placeholder="/ˈætməsˌfɪr/"></label>' +
+    '</div>' +
     '<label class="f"><span>释义</span><input type="text" id="mMeaning" value="' + (w ? esc(w.meaning) : '') + '"></label>' +
-    '<label class="f"><span>例句（可选）</span><textarea id="mExample" style="min-height:70px">' + (w ? esc(w.example) : '') + '</textarea></label>' +
+    '<label class="f"><span>词根助记（可选）</span><input type="text" id="mEtym" value="' + (w ? esc(w.etym) : '') + '" placeholder="如 atmo-（气）+ sphere（球）→ 大气层"></label>' +
+    '<label class="f"><span>例句（可选）</span><textarea id="mExample" style="min-height:66px">' + (w ? esc(w.example) : '') + '</textarea></label>' +
     '<div class="foot"><button type="button" class="btn" data-close>取消</button>' +
     '<button type="button" class="btn primary" id="mSave">保存</button></div>');
   const doSave = () => {
     const word = $('#mWord').value.trim();
     if (!word) { toast('请填写单词'); return; }
     const pos = $('#mPos').value.trim();
+    const ipa = $('#mIpa').value.trim();
     const meaning = $('#mMeaning').value.trim();
+    const etym = $('#mEtym').value.trim();
     const example = $('#mExample').value.trim();
     if (isNew) {
       if (!chapterKey || !model.chapters.has(chapterKey)) { toast('请先选择章节'); return; }
@@ -61,12 +78,12 @@ function openWordModal(w, chapterKey) {
       const dup = chapterWords(model.chapters.get(chapterKey)).some((x) => x.v.some((v) => v.toLowerCase() === first));
       if (dup) { toast('这一章里已经有这个词'); return; }
       const arr = state.added[chapterKey] || (state.added[chapterKey] = []);
-      arr.push([uid('w'), word, pos, meaning, example]);
+      arr.push([uid('w'), word, pos, meaning, example, ipa, etym]);
     } else if (w.base) {
-      state.overrides[w.k] = { w: word, p: pos, m: meaning, e: example };
+      state.overrides[w.k] = { w: word, p: pos, m: meaning, e: example, ipa: ipa, etym: etym };
     } else {
       const t = (state.added[w.ck] || []).find((x) => String(x[0]) === w.k);
-      if (t) { t[1] = word; t[2] = pos; t[3] = meaning; t[4] = example; }
+      if (t) { t[1] = word; t[2] = pos; t[3] = meaning; t[4] = example; t[5] = ipa; t[6] = etym; }
     }
     save();
     closeModal();
