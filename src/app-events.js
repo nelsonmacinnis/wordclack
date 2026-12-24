@@ -110,6 +110,7 @@ $('#drawer').addEventListener('change', (e) => {
     s.count = Number(t.value); save();
   } else if (t.id === 'setVoice') {
     s.voice = t.value; save();
+    if (typeof preloadUpcomingAudio === 'function') preloadUpcomingAudio(4);
   } else if (t.id === 'setLen') {
     s.showLen = t.checked;
     save();

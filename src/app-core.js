@@ -396,30 +396,161 @@ function vocabStats() {
 }
 function wrongWords() { return allWords().filter((w) => isWrong(w.k)).sort((a, b) => P(b.k).t - P(a.k).t); }
 
-/* ---------- 发音：在线真人为主，浏览器朗读兜底 ---------- */
+/* ---------- 发音：预加载缓冲池（零 CORS 兼容 file://）+ 本地语音预热兜底 ---------- */
 let audioEl = null;
+let audioPlaySeq = 0;
+let audioStallTimer = 0;
+const AUDIO_POOL_MAX = 48;
+const AUDIO_STALL_MS = 750;
+const audioPool = new Map();
+let ttsVoicesCache = [];
+
+function refreshTtsVoices() {
+  if (!('speechSynthesis' in window) || !window.speechSynthesis.getVoices) return;
+  try {
+    const list = window.speechSynthesis.getVoices();
+    if (list && list.length) ttsVoicesCache = list;
+  } catch (e) { /* 忽略 */ }
+}
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  refreshTtsVoices();
+  try { window.speechSynthesis.addEventListener('voiceschanged', refreshTtsVoices); } catch (e) { /* 忽略 */ }
+}
+
+function pickBestTtsVoice(lang) {
+  if (!ttsVoicesCache.length) refreshTtsVoices();
+  if (!ttsVoicesCache.length) return null;
+  const want = lang.toLowerCase();
+  const preferred = want === 'en-gb'
+    ? ['daniel', 'serena', 'martha', 'arthur', 'google uk english', 'libby', 'sonia']
+    : ['samantha', 'ava', 'allison', 'alex', 'aaron', 'google us english', 'aria'];
+  const sameLang = ttsVoicesCache.filter((v) => v.lang && v.lang.toLowerCase().replace('_', '-') === want);
+  for (let i = 0; i < preferred.length; i++) {
+    const hit = sameLang.find((v) => v.name && v.name.toLowerCase().indexOf(preferred[i]) >= 0);
+    if (hit) return hit;
+  }
+  return sameLang[0] || ttsVoicesCache.find((v) => v.lang && v.lang.toLowerCase().indexOf('en') === 0) || null;
+}
+
+function audioUrlFor(text, voicePref) {
+  const v = voicePref || (state && state.settings ? state.settings.voice : 'online-us');
+  if (v !== 'online-us' && v !== 'online-uk') return '';
+  const clean = String(text || '').trim();
+  if (!clean) return '';
+  return 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(clean) + '&type=' + (v === 'online-uk' ? 1 : 2);
+}
+
+function preloadAudioWord(text, voicePref) {
+  const url = audioUrlFor(text, voicePref);
+  if (!url) return null;
+  const existing = audioPool.get(url);
+  if (existing) {
+    // 刷新 LRU 位置；若此前失败则允许重新加载一次
+    audioPool.delete(url);
+    audioPool.set(url, existing);
+    if (existing.failed) {
+      existing.failed = false;
+      try { existing.el.load(); } catch (e) { /* 忽略 */ }
+    }
+    return existing;
+  }
+  if (audioPool.size >= AUDIO_POOL_MAX) {
+    for (const [oldUrl, oldEntry] of audioPool.entries()) {
+      if (oldEntry.el !== audioEl) {
+        try { oldEntry.el.pause(); oldEntry.el.removeAttribute('src'); oldEntry.el.load(); } catch (e) { /* 忽略 */ }
+        audioPool.delete(oldUrl);
+        break;
+      }
+    }
+  }
+  try {
+    const el = new Audio();
+    el.preload = 'auto';
+    const entry = { el: el, url: url, ready: false, failed: false };
+    el.addEventListener('canplaythrough', () => { entry.ready = true; entry.failed = false; });
+    el.addEventListener('canplay', () => { entry.ready = true; entry.failed = false; });
+    el.addEventListener('error', () => { entry.failed = true; });
+    el.src = url;
+    audioPool.set(url, entry);
+    return entry;
+  } catch (e) {
+    return null;
+  }
+}
+
+function preloadUpcomingAudio(lookahead) {
+  const s = session;
+  if (!s || !s.words || !s.words.length) return;
+  const v = state.settings.voice;
+  if (v !== 'online-us' && v !== 'online-uk') return;
+  const n = lookahead != null ? lookahead : 4;
+  const end = Math.min(s.words.length, s.i + n + 1);
+  for (let idx = s.i; idx < end; idx++) {
+    const item = s.words[idx];
+    if (item && item.w) preloadAudioWord(item.w, v);
+  }
+}
+
 function speak(word) {
   if (!('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+    }
     const u = new SpeechSynthesisUtterance(word);
-    u.lang = state.settings.voice === 'online-uk' ? 'en-GB' : 'en-US';
-    u.rate = 0.92;
+    const lang = state.settings.voice === 'online-uk' ? 'en-GB' : 'en-US';
+    u.lang = lang;
+    u.rate = 0.94;
+    const voice = pickBestTtsVoice(lang);
+    if (voice) u.voice = voice;
     window.speechSynthesis.speak(u);
   } catch (err) { /* 忽略 */ }
 }
+
 function playAudio(w) {
   if (!w || !w.w) return;
   const v = state.settings.voice;
   if (v === 'off') return;
+  audioPlaySeq++;
+  const seq = audioPlaySeq;
+  clearTimeout(audioStallTimer);
+  audioStallTimer = 0;
+  if (audioEl) {
+    try { audioEl.pause(); audioEl.currentTime = 0; } catch (e) { /* 忽略 */ }
+  }
+  if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+    try { window.speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+  }
   if (v === 'tts') { speak(w.w); return; }
+  const entry = preloadAudioWord(w.w, v);
+  if (!entry) { speak(w.w); return; }
   try {
-    if (!audioEl) audioEl = new Audio();
-    audioEl.pause();
-    audioEl.onerror = () => speak(w.w);
-    audioEl.src = 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(w.w) + '&type=' + (v === 'online-uk' ? 1 : 2);
-    const p = audioEl.play();
-    if (p && p.catch) p.catch(() => speak(w.w));
+    const el = entry.el;
+    audioEl = el;
+    el.playbackRate = 1.0;
+    try { el.currentTime = 0; } catch (e) { /* 尚未加载元数据 */ }
+    let settled = false;
+    const clearStall = () => {
+      settled = true;
+      if (seq === audioPlaySeq) { clearTimeout(audioStallTimer); audioStallTimer = 0; }
+    };
+    const fallback = () => {
+      if (settled || seq !== audioPlaySeq) return;
+      clearStall();
+      try { el.pause(); } catch (e) { /* 忽略 */ }
+      speak(w.w);
+    };
+    el.onplaying = clearStall;
+    el.onended = clearStall;
+    el.onerror = fallback;
+    // 若尚未缓冲就绪且网络卡顿超过阈值，立刻切本地 TTS 兜底不干等
+    if (!entry.ready && el.readyState < 3) {
+      audioStallTimer = setTimeout(() => {
+        if (!settled && seq === audioPlaySeq && el.readyState < 3) fallback();
+      }, AUDIO_STALL_MS);
+    }
+    const p = el.play();
+    if (p && p.catch) p.catch(fallback);
   } catch (err) { speak(w.w); }
 }
 
@@ -600,9 +731,10 @@ function beginWord(silentAudio) {
   s.srsPrev = null;
   startBlind(s);
   ghost.value = '';
+  if (!silentAudio && autoPlayOnAppear(s.mode)) playAudio(s.cur);
   skinOnWordChange(s);
   renderStage();
-  if (!silentAudio && autoPlayOnAppear(s.mode)) playAudio(s.cur);
+  preloadUpcomingAudio(4);
 }
 
 function elapsedMs() {
