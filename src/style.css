@@ -194,6 +194,16 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
   padding: 4px 8px; font-size: 12.5px; border-radius: var(--radius-sm);
 }
 .ctrl-sep { width: 1px; height: 18px; background: var(--line); }
+.seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px;
+  border-radius: var(--radius-sm); background: var(--panel-2); border: var(--border-w) solid var(--line);
+}
+.seg button {
+  border: 0; background: transparent; color: var(--muted);
+  padding: 6px 10px; border-radius: calc(var(--radius-sm) - 2px); font-size: 13px; font-weight: 600;
+}
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--brand); color: var(--brand-ink); }
 .seg-mini {
   display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--radius-sm);
   background: var(--panel-2); border: var(--border-w) solid var(--line);

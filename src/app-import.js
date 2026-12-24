@@ -200,8 +200,14 @@ function parseImport(text, filename) {
 
 /* ---------- 导入：候选列表与入库 ---------- */
 function openImportModal() {
+  const ocrTabs = typeof openOcrModal === 'function'
+    ? '<div class="seg" style="margin-bottom:12px">' +
+      '<button type="button" class="on">文本 / 文件导入</button>' +
+      '<button type="button" id="mGoOcr">📷 拍照 / 截图识别</button></div>'
+    : '';
   openModal(
     '<h3>导入单词</h3>' +
+    ocrTabs +
     '<div class="hint">每行一条：<code>单词|词性|释义|例句</code>，也支持 Tab 分隔和 CSV。<br>' +
     '以 <code>#</code> 开头的行是章节名，例如 <code># 我的错词</code>。<br>' +
     '也可以选文件：TXT / CSV / JSON（JSON 支持本工具导出的备份，兼容 v1 与 def151b 旧备份）。<br>' +
@@ -212,6 +218,8 @@ function openImportModal() {
     '<label><input type="radio" name="mTarget" value="append"> 追加到当前章节</label></div>' +
     '<div class="foot"><button type="button" class="btn" data-close>取消</button>' +
     '<button type="button" class="btn primary" id="mParse">解析并预览</button></div>');
+  const goOcr = $('#mGoOcr');
+  if (goOcr) goOcr.onclick = () => openOcrModal();
   $('#mFile').addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -246,13 +254,16 @@ function openCandidateModal(chapters, target) {
       const first = x.w.split('/')[0].trim().toLowerCase();
       const dup = seen.has(first);
       seen.add(first);
+      const tags = [];
+      if (dup) tags.push('<span class="pill">已在词库</span>');
+      if (x.tag) tags.push('<span class="pill' + (x.tagCls ? ' ' + esc(x.tagCls) : '') + '">' + esc(x.tag) + '</span>');
       rows += '<tr data-c="' + ci + '">' +
         '<td class="s"><input type="checkbox" class="cPick"' + (dup ? '' : ' checked') + '></td>' +
         '<td><input type="text" class="cWord" value="' + esc(x.w) + '"></td>' +
         '<td><input type="text" class="cPos" value="' + esc(x.pos) + '"></td>' +
         '<td><input type="text" class="cMeaning" value="' + esc(x.meaning) + '"></td>' +
         '<td><input type="text" class="cExample" value="' + esc(x.example) + '"></td>' +
-        '<td class="s">' + (dup ? '<span class="pill">已在词库</span>' : '') + '</td></tr>';
+        '<td class="s">' + tags.join(' ') + '</td></tr>';
     });
   });
   openModal(
