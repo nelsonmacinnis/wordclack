@@ -642,7 +642,8 @@ function renderFeedback() {
     el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    el.textContent = (s.redoDone ? '重打完成' : (s.hinted ? '用了提示，记为待复习' : '正确')) +
+    // 走到 reveal 一定是没用提示的（用了提示会进 rewrite / wait），所以这里只有两种文案
+    el.textContent = (s.redoDone ? '重打完成' : '正确') +
       (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
   } else if (s.redoing) {
     el.className = 'feedback';
@@ -735,6 +736,7 @@ function finishWord(result) {
   const spent = s.wordStartAt ? now - s.wordStartAt : 0;
   s.activeMs += spent;
   s.wordStartAt = 0;
+  // 口径：用了提示即使拼对也只记「待复习」，并且和答错一样要照着答案重写一遍
   const final = result === 'ok' && s.hinted ? 'hint' : result;
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.n++;
@@ -777,7 +779,7 @@ function finishWord(result) {
   } else if (s.mode === 'copy') {
     s.state = 'wait'; // 跟打不记记忆，答错不强制重写
   } else {
-    // 答错 / 不会：显示答案，要求照着打对一遍才进下一词
+    // 答错 / 不会 / 用了提示：显示答案，要求照着打对一遍才进下一词
     s.state = 'rewrite';
     s.typed = '';
     ghost.value = '';
