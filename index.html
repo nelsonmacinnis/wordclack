@@ -1184,13 +1184,7 @@ function finishWord(result) {
       save();
       renderBadge();
       if (s.mode === 'dictation') playAudio(w);
-      if (g.n >= GROUP_SIZE && s.i + 1 < s.words.length) {
-        s.state = 'group';
-        renderHead();
-        renderGroup();
-        return;
-      }
-      nextWord();
+      advance();
       return;
     }
   } else if (s.mode === 'copy') {
@@ -1217,7 +1211,7 @@ function completeRewrite() {
   const last = s.results[s.results.length - 1];
   if (last && last.k === w.k) last.corrected = true;
   save();
-  nextWord();
+  advance();
 }
 function shakeSlots() {
   const el = $('#slots');
@@ -1275,6 +1269,20 @@ function continueGroup() {
   ghost.focus({ preventScroll: true });
 }
 
+/* 推进一步：速度模式下每满一组先停下来给小结，否则直接进下一词。
+ * 答对、纠正重写完成、停顿窗口按 Enter / Esc 推进都走这里，组小结就不会被漏掉。 */
+function advance() {
+  const s = session;
+  if (!s) return;
+  if (state.settings.pace === 'speed' && s.group.n >= GROUP_SIZE && s.i + 1 < s.words.length) {
+    s.state = 'group';
+    renderHead();
+    renderGroup();
+    return;
+  }
+  nextWord();
+}
+
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
@@ -1311,7 +1319,7 @@ function submit() {
     else { shakeSlots(); toast('照着答案打完整，才能进下一词'); }
     return;
   }
-  if (s.state === 'wait' || s.state === 'reveal') { nextWord(); return; }
+  if (s.state === 'wait' || s.state === 'reveal') { advance(); return; }
   if (s.state !== 'typing') return;
   if (!s.typed) { finishWord('skip'); return; }
   finishWord(matches(s.typed) ? 'ok' : 'wrong');
@@ -1320,7 +1328,7 @@ function giveUp() {
   const s = session;
   if (!s) return;
   if (s.state === 'typing') finishWord('skip');
-  else if (s.state === 'wait' || s.state === 'reveal') nextWord();
+  else if (s.state === 'wait' || s.state === 'reveal') advance();
   else if (s.state === 'rewrite') { shakeSlots(); toast('照着答案打一遍才能继续'); }
 }
 function hint() {
