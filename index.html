@@ -1550,9 +1550,9 @@ function parseJsonImport(text) {
     };
   };
   const chapters = [];
-  const pushChapter = (name, words) => {
+  const pushChapter = (name, words, book) => {
     const ws = words.map(toWord).filter((x) => x.w.trim());
-    if (ws.length) chapters.push({ name: name || '导入的词', words: ws });
+    if (ws.length) chapters.push({ name: name || '导入的词', words: ws, book: book || '' });
   };
   if (Array.isArray(data)) {
     pushChapter('导入的词', data);
@@ -1564,7 +1564,8 @@ function parseJsonImport(text) {
         const words = [];
         (c.groups || []).forEach((g) => g.forEach((x) => words.push(x)));
         (c.words || []).forEach((x) => words.push(x));
-        pushChapter(c.name ? (many ? bname + ' · ' + c.name : c.name) : bname, words);
+        // 多本词书时把书名带出来，入库时每本建独立词表；单本保持原来的行为
+        pushChapter(c.name || bname, words, many ? bname : '');
       });
     });
   } else if (data && Array.isArray(data.chapters)) {
@@ -1590,7 +1591,8 @@ function openImportModal() {
     '<h3>导入单词</h3>' +
     '<div class="hint">每行一条：<code>单词|词性|释义|例句</code>，也支持 Tab 分隔和 CSV。<br>' +
     '以 <code>#</code> 开头的行是章节名，例如 <code># 我的错词</code>。<br>' +
-    '也可以选文件：TXT / CSV / JSON（JSON 支持本工具导出的备份）。</div>' +
+    '也可以选文件：TXT / CSV / JSON（JSON 支持本工具导出的备份）。<br>' +
+    'JSON 里带多本词书（books 数组）时，会为每本新建独立词表。</div>' +
     '<label class="f"><span>粘贴文本</span><textarea id="mText" placeholder="# 我的错词&#10;jeopardise/jeopardize|v.|危及；损害|The storm jeopardised the crops.&#10;arid|adj.|干旱的"></textarea></label>' +
     '<label class="f"><span>或选择文件</span><input type="file" id="mFile" accept=".txt,.csv,.json,text/plain,text/csv,application/json"></label>' +
     '<div class="radio-row"><label><input type="radio" name="mTarget" value="new" checked> 新建章节</label>' +
@@ -1625,7 +1627,8 @@ function openCandidateModal(chapters, target) {
   allWords().forEach((w) => w.v.forEach((v) => seen.add(v.toLowerCase())));
   let rows = '';
   chapters.forEach((c, ci) => {
-    if (chapters.length > 1) rows += '<tr><td colspan="6" class="cand-head">' + esc(c.name) + '</td></tr>';
+    const head = c.book ? c.book + ' · ' + c.name : c.name;
+    if (chapters.length > 1) rows += '<tr><td colspan="6" class="cand-head">' + esc(head) + '</td></tr>';
     c.words.forEach((x) => {
       const first = x.w.split('/')[0].trim().toLowerCase();
       const dup = seen.has(first);
@@ -1672,8 +1675,9 @@ function openCandidateModal(chapters, target) {
 }
 
 function commitImport(chapters, picked, target) {
+  const multiBook = target === 'new' && chapters.some((c) => c.book);
   const book = model.books.find((b) => b.id === ui.libBook);
-  if (!book) { toast('请先选择词表'); return; }
+  if (!multiBook && !book) { toast('请先选择词表'); return; }
   const byChapter = new Map();
   picked.forEach((x) => {
     const c = chapters[x.c];
@@ -1682,25 +1686,60 @@ function commitImport(chapters, picked, target) {
   });
   const existing = new Set();
   allWords().forEach((w) => w.v.forEach((v) => existing.add(v.toLowerCase())));
-  let added = 0, skipped = 0, created = 0;
-  const pushWords = (key, words) => {
-    const arr = state.added[key] || (state.added[key] = []);
+  let added = 0, skipped = 0, created = 0, booksCreated = 0;
+  // 先挑出真正能新增的词（词库里已有的跳过），再决定要不要建章节和词表
+  const takeNew = (words) => {
+    const out = [];
     words.forEach((x) => {
       const first = x.w.split('/')[0].trim().toLowerCase();
       if (existing.has(first)) { skipped++; return; }
       existing.add(first);
+      out.push(x);
+    });
+    return out;
+  };
+  const pushWords = (key, words) => {
+    const arr = state.added[key] || (state.added[key] = []);
+    words.forEach((x) => {
       arr.push([uid('w'), x.w, x.pos, x.meaning, x.example]);
       added++;
     });
   };
   if (target === 'append') {
     if (!model.chapters.has(ui.libChapter)) { toast('请先选择要追加的章节'); return; }
-    byChapter.forEach((words) => pushWords(ui.libChapter, words));
+    byChapter.forEach((words) => pushWords(ui.libChapter, takeNew(words)));
+  } else if (multiBook) {
+    // 多本词书：按书名分组，每本建一个独立词表
+    const groups = new Map();
+    byChapter.forEach((words, c) => {
+      if (!groups.has(c.book)) groups.set(c.book, []);
+      groups.get(c.book).push({ c: c, words: takeNew(words) });
+    });
+    let firstKey = '';
+    groups.forEach((list, bookName) => {
+      const usable = list.filter((it) => it.words.length);
+      if (!usable.length) return; // 这一本全是重复词，不建空词表
+      let own = state.books.find((b) => b.name === bookName);
+      if (!own) {
+        own = { id: uid('b'), name: bookName };
+        state.books.push(own);
+        booksCreated++;
+      }
+      usable.forEach((it) => {
+        const id = uid('c');
+        state.chapters.push({ id: id, bookId: own.id, name: it.c.name });
+        const key = own.id + '/' + id;
+        pushWords(key, it.words);
+        if (!firstKey) firstKey = key;
+        created++;
+      });
+    });
+    if (firstKey) { ui.libBook = firstKey.split('/')[0]; ui.libChapter = firstKey; }
   } else {
     byChapter.forEach((words, c) => {
       const id = uid('c');
       state.chapters.push({ id: id, bookId: book.id, name: c.name });
-      pushWords(book.id + '/' + id, words);
+      pushWords(book.id + '/' + id, takeNew(words));
       ui.libChapter = book.id + '/' + id;
       created++;
     });
@@ -1708,7 +1747,11 @@ function commitImport(chapters, picked, target) {
   ui.libQuery = '';
   save();
   refreshAll();
-  toast('导入完成：新增 ' + added + ' 词' + (skipped ? '，跳过已在词库的 ' + skipped + ' 个' : '') + (created ? '，新建 ' + created + ' 个章节' : ''));
+  const parts = ['新增 ' + added + ' 词'];
+  if (skipped) parts.push('跳过已在词库的 ' + skipped + ' 个');
+  if (booksCreated) parts.push('新建 ' + booksCreated + ' 本词表、' + created + ' 个章节');
+  else if (created) parts.push('新建 ' + created + ' 个章节');
+  toast('导入完成：' + parts.join('，'));
 }
 
 /* ---------- 导出与备份 ---------- */
