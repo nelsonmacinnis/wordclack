@@ -69,7 +69,7 @@ $('#setup').addEventListener('change', (e) => {
   else if (t.id === 'setLen') {
     s.showLen = t.checked;
     save();
-    if (session && session.state === 'typing') renderSlots();
+    if (session && session.state !== 'done') renderSlots();
   } else if (t.id === 'setBlind') { s.copyBlindMs = Number(t.value); save(); }
   if (!session) renderIdle();
 });

@@ -173,6 +173,8 @@ textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-s
 .ch.bad { color: var(--bad); background: var(--bad-soft); border-radius: 6px; }
 .ch.answer { color: var(--warn); }
 .ch.sp { min-width: .32em; }
+.slots[data-len-hint="0"] .ch.todo { width: 0; min-width: 0; padding: 0; border: 0; }
+.slots[data-len-hint="0"] .ch.todo.sp { min-width: 0; }
 .caret { display: inline-block; width: 3px; align-self: stretch; background: var(--brand); border-radius: 2px; animation: blink 1s steps(2, start) infinite; }
 @keyframes blink { to { visibility: hidden; } }
 .shake { animation: shake .28s; }

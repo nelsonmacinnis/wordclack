@@ -591,6 +591,8 @@ function renderSlots() {
   // 遮住时只画已经敲出来的字母，不泄露词长
   const n = isBlinded(s) ? s.typed.length : Math.max(target.length, s.typed.length);
   const showLen = mode === 'copy' || state.settings.showLen;
+  // 关掉「显示字母长度」时标成 0，CSS 里兜底不画任何占位
+  $('#slots').setAttribute('data-len-hint', showLen ? '1' : '0');
   let html = '';
   for (let i = 0; i < n; i++) {
     const t = target[i];
@@ -606,7 +608,8 @@ function renderSlots() {
       else { cls = 'bad'; ch = c; }
     } else if (c == null) {
       cls = 'todo';
-      ch = mode === 'copy' ? t : (showLen ? (t === ' ' ? ' ' : '_') : (t === ' ' ? ' ' : ''));
+      // 不显示长度时未填的格子一律留空：不下划线、不占宽度，空格也不画
+      ch = mode === 'copy' ? t : (showLen ? (t === ' ' ? ' ' : '_') : '');
     } else if (t != null && c.toLowerCase() === t.toLowerCase()) {
       cls = 'ok'; ch = mode === 'copy' ? t : c;
     } else {
