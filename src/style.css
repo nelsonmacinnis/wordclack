@@ -173,6 +173,8 @@ textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-s
 .ch.bad { color: var(--bad); background: var(--bad-soft); border-radius: 6px; }
 .ch.answer { color: var(--warn); }
 .ch.sp { min-width: .32em; }
+.slots[data-len-hint="0"] .ch.todo { width: 0; min-width: 0; padding: 0; border: 0; }
+.slots[data-len-hint="0"] .ch.todo.sp { min-width: 0; }
 .caret { display: inline-block; width: 3px; align-self: stretch; background: var(--brand); border-radius: 2px; animation: blink 1s steps(2, start) infinite; }
 @keyframes blink { to { visibility: hidden; } }
 .shake { animation: shake .28s; }
@@ -210,6 +212,7 @@ textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-s
 .lib-side-head h3 { font-size: 14px; }
 .book { margin-bottom: 10px; }
 .book-name { font-size: 12px; font-weight: 700; color: var(--muted); padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; letter-spacing: .3px; }
+.book-meta { font-size: 11px; color: var(--muted); padding: 0 8px 4px; font-variant-numeric: tabular-nums; opacity: .85; }
 .chap {
   width: 100%; text-align: left; border: 0; background: transparent; border-radius: 9px;
   padding: 7px 9px; display: flex; align-items: center; gap: 8px; font-size: 13.5px;

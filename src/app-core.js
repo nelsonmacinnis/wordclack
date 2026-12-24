@@ -41,6 +41,7 @@ const ORDERS = [
   { id: 'all', name: '全部重练' },
   { id: 'random', name: '随机' },
   { id: 'weak', name: '只练未掌握' },
+  { id: 'mastered', name: '已掌握优先' },
 ];
 const COUNTS = [{ id: 20, name: '20 词' }, { id: 50, name: '50 词' }, { id: 100, name: '100 词' }, { id: 0, name: '全部' }];
 const VOICES = [
@@ -50,9 +51,23 @@ const VOICES = [
   { id: 'off', name: '关闭' },
 ];
 const MASTER_STREAK = 2; // 连续答对多少次算掌握
+const GROUP_SIZE = 20; // 速度模式每多少词停下来给一次小结
 const PACES = [
   { id: 'learn', name: '学习', desc: '答对后停下，按 Enter 继续' },
   { id: 'speed', name: '速度', desc: '答对直接跳下一词' },
+];
+const BLIND_OPTIONS = [
+  { id: 0, name: '关闭（一直显示）' },
+  { id: 1000, name: '看 1 秒' },
+  { id: 1500, name: '看 1.5 秒' },
+  { id: 2500, name: '看 2.5 秒' },
+  { id: 4000, name: '看 4 秒' },
+];
+const SELF_RATINGS = [
+  { q: 1, name: '完全不会' },
+  { q: 2, name: '很生疏' },
+  { q: 3, name: '有点印象' },
+  { q: 4, name: '记住了' },
 ];
 
 /* ---------- 按键统计（只统计英文跟打） ---------- */
@@ -145,7 +160,7 @@ function autoPlayOnAppear(mode) {
 /* ---------- 状态（localStorage） ---------- */
 const BASE = JSON.parse($('#base-data').textContent);
 const LS_KEY = 'dazi-vocab-state-v1';
-const ZERO = { c: 0, w: 0, s: 0, t: 0 };
+const ZERO = { c: 0, w: 0, s: 0, t: 0, corrected: 0, q: 0, qt: 0 };
 const DEFAULT_SETTINGS = {
   bookId: BASE.books[0].id,
   chapterId: BASE.books[0].chapters[0].id,
@@ -155,6 +170,7 @@ const DEFAULT_SETTINGS = {
   count: 20,
   voice: 'online-us',
   showLen: true,
+  copyBlindMs: 1500,
   theme: 'auto',
 };
 
@@ -173,6 +189,20 @@ function normalizeState(raw) {
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(s.settings) ? s.settings : {}),
   };
   Object.keys(out.added).forEach((k) => { if (!Array.isArray(out.added[k])) delete out.added[k]; });
+  // 老数据的进度记录没有新字段（corrected / 自评 q、qt），统一补默认值并把数字洗干净
+  const num = (v) => { const n = Number(v); return isFinite(n) && n >= 0 ? Math.floor(n) : 0; };
+  Object.keys(out.progress).forEach((k) => {
+    const p = out.progress[k];
+    if (!isObj(p)) { delete out.progress[k]; return; }
+    p.c = num(p.c); p.w = num(p.w); p.s = num(p.s); p.t = num(p.t);
+    p.corrected = num(p.corrected);
+    p.q = Math.min(4, num(p.q)); // 自评 1–4，0 = 没评过
+    p.qt = num(p.qt);
+  });
+  const blind = Number(out.settings.copyBlindMs);
+  out.settings.copyBlindMs = isFinite(blind) && blind >= 0
+    ? Math.min(10000, Math.round(blind))
+    : DEFAULT_SETTINGS.copyBlindMs;
   return out;
 }
 function loadState() {
@@ -265,6 +295,27 @@ function chapterStat(c) {
   return { total: ws.length, mastered: mastered, wrong: wrong };
 }
 function allWords() { const out = []; model.books.forEach((b) => b.chapters.forEach((c) => out.push.apply(out, chapterWords(c)))); return out; }
+
+/* ---------- 词汇量口径 ----------
+ * 唯一词按词条原样去重（英美拼写变体算一条），和 tools/check_words.mjs 的口径一致；
+ * 重合 = 这个词也出现在别的词表里。 */
+function vocabStats() {
+  const perBook = new Map();
+  const seenIn = new Map();
+  model.books.forEach((b) => {
+    const set = new Set();
+    b.chapters.forEach((c) => c.groups.forEach((g) => g.forEach((w) => { set.add(w.v.join('/').toLowerCase()); })));
+    perBook.set(b.id, set);
+    set.forEach((k) => seenIn.set(k, (seenIn.get(k) || 0) + 1));
+  });
+  const out = { books: new Map(), total: seenIn.size };
+  perBook.forEach((set, id) => {
+    let overlap = 0;
+    set.forEach((k) => { if (seenIn.get(k) > 1) overlap++; });
+    out.books.set(id, { uniq: set.size, overlap: overlap });
+  });
+  return out;
+}
 function wrongWords() { return allWords().filter((w) => isWrong(w.k)).sort((a, b) => P(b.k).t - P(a.k).t); }
 
 /* ---------- 主题 ---------- */
@@ -306,18 +357,26 @@ let session = null;
 let clockId = 0;
 const ghost = $('#ghost');
 
+function masteredFirst(ws) {
+  const yes = [], no = [];
+  ws.forEach((w) => (isMastered(w.k) ? yes : no).push(w));
+  return yes.concat(no);
+}
 function pickWords(scope) {
   if (scope.type === 'words') return scope.words.slice();
   let ws;
   if (scope.type === 'wrong') ws = wrongWords();
   else ws = chapterWords(model.chapters.get(scope.key));
   if (!ws.length) return [];
-  const order = scope.order || state.settings.order;
+  let order = scope.order || state.settings.order;
+  // 速度模式练的是手熟：默认的「跳过已掌握」在这里改成「已掌握优先」
+  if (state.settings.pace === 'speed' && order === 'seq') order = 'mastered';
   let list;
   if (scope.type === 'wrong') list = ws.slice();
   else if (order === 'all') list = ws.slice();
   else if (order === 'random') list = shuffle(ws.slice());
   else if (order === 'weak') list = shuffle(ws.filter((w) => !isMastered(w.k)));
+  else if (order === 'mastered') list = masteredFirst(ws);
   else list = ws.filter((w) => !isMastered(w.k));
   if (!list.length) {
     list = order === 'random' || order === 'weak' ? shuffle(ws.slice()) : ws.slice();
@@ -328,8 +387,30 @@ function pickWords(scope) {
   return list;
 }
 
+/* 跟打「先看后默」：学习节奏下单词先显示一段时间再遮住；0 = 关闭（一直显示） */
+function blindMs() {
+  if (state.settings.pace !== 'learn') return 0;
+  const ms = Number(state.settings.copyBlindMs);
+  return isFinite(ms) && ms > 0 ? ms : 0;
+}
+function clearBlind(s) {
+  if (!s) return;
+  clearTimeout(s.blindTimer);
+  s.blindTimer = 0;
+  s.blindUntil = 0;
+  s.blindOn = false;
+}
+function isBlinded(s) {
+  return s.mode === 'copy' && s.state === 'typing' && !!s.blindOn &&
+    (s.typed.length > 0 || Date.now() >= s.blindUntil);
+}
+
+function newGroup() {
+  return { n: 0, ok: 0, ms: 0, chars: 0, bestWpm: 0 };
+}
+
 function startSession(scope) {
-  if (session) clearTimeout(session.timer);
+  if (session) { clearTimeout(session.timer); clearBlind(session); }
   delete scope.note;
   const words = pickWords(scope);
   if (!words.length) {
@@ -358,6 +439,14 @@ function startSession(scope) {
     hints: 0,
     newlyMastered: 0,
     timer: 0,
+    blindUntil: 0,
+    blindOn: false,
+    blindTimer: 0,
+    combo: 0,
+    bestCombo: 0,
+    bestWpm: 0,
+    groupNo: 1,
+    group: newGroup(),
   };
   $('#idle').classList.add('hidden');
   $('#summary').classList.add('hidden');
@@ -374,6 +463,19 @@ function startSession(scope) {
   return true;
 }
 
+function startBlind(s) {
+  clearBlind(s);
+  const ms = s.mode === 'copy' ? blindMs() : 0;
+  if (!ms) return;
+  s.blindOn = true;
+  s.blindUntil = Date.now() + ms;
+  s.blindTimer = setTimeout(() => {
+    if (session !== s || s.state !== 'typing') return;
+    renderSlots();
+    renderFeedback();
+  }, ms + 30);
+}
+
 function beginWord() {
   const s = session;
   s.cur = s.words[s.i];
@@ -381,6 +483,12 @@ function beginWord() {
   s.hinted = false;
   s.state = 'typing';
   s.wordStartAt = 0;
+  // 重打标记每个词开始时清零：重打只属于上一个词
+  s.redoing = false;
+  s.redoFrom = '';
+  s.redoTyped = '';
+  s.redoDone = false;
+  startBlind(s);
   ghost.value = '';
   renderStage();
   if (autoPlayOnAppear(s.mode)) playAudio(s.cur);
@@ -414,9 +522,14 @@ function renderStage() {
   renderPrompt();
   renderSlots();
   renderFeedback();
-  $('#keys').innerHTML =
-    '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
-    '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>';
+  const rateKeys = '<span><kbd>1</kbd>–<kbd>4</kbd> 自评</span>';
+  const textKeys = '<span><kbd>空格</kbd> 重播发音</span><span><kbd>R</kbd> 不看答案重打</span>';
+  $('#keys').innerHTML = s.state === 'rewrite'
+    ? '<span><kbd>Tab</kbd> 填一个字母</span><span>照着答案打对才进下一词</span>' +
+      '<span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' + rateKeys
+    : '<span><kbd>Tab</kbd> 提示一个字母</span><span><kbd>Enter</kbd> 提交 / 继续</span>' +
+      '<span><kbd>Esc</kbd> 不会，看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 重播发音</span>' +
+      (canBindTextKeys(s) ? textKeys + rateKeys : '');
 }
 
 function renderHead() {
@@ -425,6 +538,7 @@ function renderHead() {
     '<div class="stat"><b id="hAcc">100%</b><span>键位准确率</span></div>' +
     '<div class="stat"><b id="hWpm">0</b><span>WPM</span></div>' +
     '<div class="stat"><b id="hTime">0:00</b><span>用时</span></div>' +
+    '<div class="stat"><b id="hCombo">0</b><span>连击</span></div>' +
     '<div class="stage-actions"><button type="button" class="btn sm" id="btnAgain">重新开始</button>' +
     '<button type="button" class="btn sm" id="btnQuit">结束</button></div>';
   updateHeadValues();
@@ -437,10 +551,12 @@ function updateHeadValues() {
   const ms = elapsedMs();
   const chars = s.chars + (s.state === 'typing' ? s.typed.length : 0);
   const wpm = ms > 1500 ? Math.round((chars / 5) / (ms / 60000)) : 0;
+  if (wpm > s.bestWpm) s.bestWpm = wpm;
   setText('#hProg', Math.min(s.i + 1, s.words.length) + ' / ' + s.words.length);
   setText('#hAcc', acc + '%');
   setText('#hWpm', String(wpm));
   setText('#hTime', fmtTime(ms));
+  setText('#hCombo', String(s.combo));
 }
 
 const meaningHtml = (w, big) =>
@@ -477,8 +593,11 @@ function renderSlots() {
   const s = session;
   const mode = s.mode;
   const target = bestVariant(s.typed);
-  const n = Math.max(target.length, s.typed.length);
+  // 遮住时只画已经敲出来的字母，不泄露词长
+  const n = isBlinded(s) ? s.typed.length : Math.max(target.length, s.typed.length);
   const showLen = mode === 'copy' || state.settings.showLen;
+  // 关掉「显示字母长度」时标成 0，CSS 里兜底不画任何占位
+  $('#slots').setAttribute('data-len-hint', showLen ? '1' : '0');
   let html = '';
   for (let i = 0; i < n; i++) {
     const t = target[i];
@@ -487,31 +606,51 @@ function renderSlots() {
     if (s.state === 'wait') {
       if (t == null) continue;
       cls = 'answer'; ch = t;
+    } else if (s.state === 'rewrite') {
+      if (t == null) continue;
+      if (c == null) { cls = 'answer'; ch = t; }
+      else if (c.toLowerCase() === t.toLowerCase()) { cls = 'ok'; ch = t; }
+      else { cls = 'bad'; ch = c; }
     } else if (c == null) {
       cls = 'todo';
-      ch = mode === 'copy' ? t : (showLen ? (t === ' ' ? ' ' : '_') : (t === ' ' ? ' ' : ''));
+      // 不显示长度时未填的格子一律留空：不下划线、不占宽度，空格也不画
+      ch = mode === 'copy' ? t : (showLen ? (t === ' ' ? ' ' : '_') : '');
     } else if (t != null && c.toLowerCase() === t.toLowerCase()) {
       cls = 'ok'; ch = mode === 'copy' ? t : c;
     } else {
       cls = 'bad'; ch = mode === 'copy' ? (t == null ? c : t) : c;
     }
     html += '<span class="ch ' + cls + (ch === ' ' ? ' sp' : '') + '">' + (ch === ' ' ? '&nbsp;' : esc(ch)) + '</span>';
-    if (s.state === 'typing' && i === s.typed.length - 1) html += '<span class="caret"></span>';
+    if ((s.state === 'typing' || s.state === 'rewrite') && i === s.typed.length - 1) html += '<span class="caret"></span>';
   }
-  if (s.state === 'typing' && s.typed.length === 0) html = '<span class="caret"></span>' + html;
+  if ((s.state === 'typing' || s.state === 'rewrite') && s.typed.length === 0) html = '<span class="caret"></span>' + html;
   $('#slots').innerHTML = html;
 }
 
 function renderFeedback() {
   const s = session;
   const el = $('#feedback');
+  const missText = s.lastResult === 'skip' ? '不会，已加入错词本'
+    : s.lastResult === 'hint' ? '用了提示，记为待复习'
+    : '拼错了，已加入错词本';
   if (s.state === 'wait') {
     el.className = 'feedback bad';
-    el.innerHTML = (s.lastResult === 'skip' ? '不会，已加入错词本' : '拼错了，已加入错词本') +
-      '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>按 Enter 继续';
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>' +
+      (s.redoDone ? '已重打一遍，按 Enter 继续' : '按 Enter 继续');
+  } else if (s.state === 'rewrite') {
+    el.className = 'feedback bad';
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    el.textContent = (s.hinted ? '用了提示，记为待复习' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+    // 走到 reveal 一定是没用提示的（用了提示会进 rewrite / wait），所以这里只有两种文案
+    el.textContent = (s.redoDone ? '重打完成' : '正确') +
+      (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+  } else if (s.redoing) {
+    el.className = 'feedback';
+    el.textContent = '不看答案，再打一遍 · Esc 回到刚才';
+  } else if (s.mode === 'copy' && s.blindOn && s.typed === '') {
+    el.className = 'feedback';
+    el.textContent = Date.now() < s.blindUntil ? '先记住它，马上就会消失' : '凭记忆敲，敲错会重新显示';
   } else {
     el.className = 'feedback';
     el.textContent = '';
@@ -533,6 +672,23 @@ function renderIdle() {
     '<button type="button" class="btn primary" id="btnStartBig">开始练习</button>';
 }
 
+function renderGroup() {
+  const s = session;
+  const g = s.group;
+  const acc = g.n ? Math.round((g.ok / g.n) * 100) : 0;
+  $('#stageBody').classList.add('hidden');
+  $('#keys').classList.add('hidden');
+  $('#summary').classList.remove('hidden');
+  $('#summary').innerHTML =
+    '<h2>第 ' + s.groupNo + ' 组完成</h2><div class="grid">' +
+    '<div class="cell"><b>' + g.n + '</b><span>本组词数</span></div>' +
+    '<div class="cell"><b>' + acc + '%</b><span>一次答对</span></div>' +
+    '<div class="cell"><b>' + g.bestWpm + '</b><span>最高 WPM</span></div>' +
+    '<div class="cell"><b>' + fmtTime(g.ms) + '</b><span>用时</span></div></div>' +
+    '<div class="acts"><button type="button" class="btn primary" id="btnGroupGo">继续（Enter）</button>' +
+    '<button type="button" class="btn" id="btnGroupQuit">结束本轮</button></div>';
+}
+
 function renderSummary() {
   const s = session;
   const total = s.results.length;
@@ -546,6 +702,9 @@ function renderSummary() {
     '<div class="cell"><b>' + acc + '%</b><span>一次答对</span></div>' +
     '<div class="cell"><b>' + wpm + '</b><span>WPM</span></div>' +
     '<div class="cell"><b>' + fmtTime(s.activeMs) + '</b><span>用时</span></div></div>';
+  if (s.bestCombo > 1 || s.bestWpm > 0) {
+    html += '<div class="wrong-list">最高连击 ' + s.bestCombo + ' · 最高 WPM ' + s.bestWpm + '</div>';
+  }
   if (s.newlyMastered) html += '<div class="wrong-list">新增掌握 ' + s.newlyMastered + ' 词</div>';
   if (badWords.length) {
     html += '<div class="wrong-list">待复习：' + badWords.slice(0, 12).map((w) => esc(w.w)).join('、') +
@@ -572,10 +731,12 @@ function renderSummary() {
 function finishWord(result) {
   const s = session;
   const w = s.cur;
+  clearBlind(s);
   const now = Date.now();
   const spent = s.wordStartAt ? now - s.wordStartAt : 0;
   s.activeMs += spent;
   s.wordStartAt = 0;
+  // 口径：用了提示即使拼对也只记「待复习」，并且和答错一样要照着答案重写一遍
   const final = result === 'ok' && s.hinted ? 'hint' : result;
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.n++;
@@ -594,21 +755,162 @@ function finishWord(result) {
   s.results.push({ k: w.k, result: final, ms: spent });
   if (final === 'ok') s.chars += w.w.length;
   s.lastResult = final;
+  // 连击：只有不靠提示一次答对才算
+  if (final === 'ok') { s.combo++; if (s.combo > s.bestCombo) s.bestCombo = s.combo; }
+  else s.combo = 0;
+  // 按组统计，用来做速度模式的每组小结
+  const g = s.group;
+  g.n++;
+  if (final === 'ok') { g.ok++; g.chars += w.w.length; }
+  g.ms += spent;
+  const gwpm = g.ms > 1500 ? Math.round((g.chars / 5) / (g.ms / 60000)) : 0;
+  if (gwpm > g.bestWpm) g.bestWpm = gwpm;
   clearTimeout(s.timer);
   if (final === 'ok') {
     s.state = 'reveal';
-    if (state.settings.pace === 'speed') s.timer = setTimeout(nextWord, 120);
+    if (state.settings.pace === 'speed') {
+      // 速度模式：答对不停顿，直接进下一词；每满一组停下来给个小结
+      save();
+      renderBadge();
+      if (s.mode === 'dictation') playAudio(w);
+      advance();
+      return;
+    }
+  } else if (s.mode === 'copy') {
+    s.state = 'wait'; // 跟打不记记忆，答错不强制重写
   } else {
-    s.state = 'wait';
+    // 答错 / 不会 / 用了提示：显示答案，要求照着打对一遍才进下一词
+    s.state = 'rewrite';
+    s.typed = '';
+    ghost.value = '';
   }
   save();
   renderStage();
   if (s.mode === 'dictation') playAudio(w);
   renderBadge();
 }
+/* 纠正重写完成：打对了才进下一词。这次错误照旧记在错词本里，不抵消，
+ * 只在进度里留一个「当场纠正」计数，方便以后统计错误有没有被当场纠正。 */
+function completeRewrite() {
+  const s = session;
+  if (!s || s.state !== 'rewrite') return;
+  const w = s.cur;
+  const rec = state.progress[w.k];
+  if (rec) rec.corrected = (rec.corrected || 0) + 1;
+  const last = s.results[s.results.length - 1];
+  if (last && last.k === w.k) last.corrected = true;
+  save();
+  advance();
+}
+function shakeSlots() {
+  const el = $('#slots');
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+/* ---------- 停顿窗口：答完或答错后停下来等你的那段时间 ---------- */
+// 1–4 自评在三种停顿态都能用（单词里不会有数字）；
+// 空格和 R 会和打字冲突，只在 wait / reveal 里绑定，rewrite 要照着答案打字。
+function inPause(s) {
+  return !!s && (s.state === 'wait' || s.state === 'reveal' || s.state === 'rewrite');
+}
+function canBindTextKeys(s) {
+  return !!s && (s.state === 'wait' || s.state === 'reveal');
+}
+function redoWord() {
+  const s = session;
+  if (!canBindTextKeys(s)) return;
+  clearTimeout(s.timer);
+  // 重打只是把刚才那个词再打一遍：记下从哪个停顿态来的、原先打了什么，
+  // 期间不判分、不记击键统计；打完回到原来的停顿态，Esc 则放弃重打。
+  s.redoing = true;
+  s.redoFrom = s.state;
+  s.redoTyped = s.typed;
+  s.redoDone = false;
+  s.state = 'typing';
+  s.typed = '';
+  s.wordStartAt = 0;
+  startBlind(s);
+  ghost.value = '';
+  renderStage();
+  ghost.focus({ preventScroll: true });
+  toast('不看答案，再打一遍');
+}
+/* 重打完成：不写进度、不进结果、不算连击、不进本组统计，只回到原来的停顿态。
+ * 速度模式本来就不停顿，重打对了就直接推进。 */
+function finishRedo() {
+  const s = session;
+  if (!s || !s.redoing) return;
+  s.redoing = false;
+  s.redoDone = true;
+  s.wordStartAt = 0;
+  clearBlind(s);
+  if (state.settings.pace === 'speed') {
+    save();
+    advance();
+    return;
+  }
+  s.state = s.redoFrom || 'reveal';
+  ghost.value = s.typed;
+  renderStage();
+}
+/* 放弃重打：回到原来的停顿态，原先打的内容原样恢复。 */
+function cancelRedo() {
+  const s = session;
+  if (!s || !s.redoing) return;
+  s.redoing = false;
+  clearBlind(s);
+  s.state = s.redoFrom || 'reveal';
+  s.typed = s.redoTyped;
+  ghost.value = s.typed;
+  renderStage();
+  toast('已回到刚才');
+}
+function rateWord(q) {
+  const s = session;
+  if (!inPause(s)) return;
+  if (s.mode === 'copy') { toast('跟打不记记忆，不用自评'); return; }
+  const item = SELF_RATINGS.find((x) => x.q === q);
+  if (!item) return;
+  const w = s.cur;
+  const rec = state.progress[w.k] || (state.progress[w.k] = Object.assign({}, ZERO));
+  rec.q = q;
+  rec.qt = Date.now();
+  save();
+  toast('自评：' + item.name);
+}
+
+function continueGroup() {
+  const s = session;
+  if (!s || s.state !== 'group') return;
+  s.group = newGroup();
+  s.groupNo++;
+  $('#summary').classList.add('hidden');
+  $('#stageBody').classList.remove('hidden');
+  $('#keys').classList.remove('hidden');
+  nextWord();
+  ghost.focus({ preventScroll: true });
+}
+
+/* 推进一步：速度模式下每满一组先停下来给小结，否则直接进下一词。
+ * 答对、纠正重写完成、停顿窗口按 Enter / Esc 推进都走这里，组小结就不会被漏掉。 */
+function advance() {
+  const s = session;
+  if (!s) return;
+  if (state.settings.pace === 'speed' && s.group.n >= GROUP_SIZE && s.i + 1 < s.words.length) {
+    s.state = 'group';
+    renderHead();
+    renderGroup();
+    return;
+  }
+  nextWord();
+}
+
 function nextWord() {
   const s = session;
   clearTimeout(s.timer);
+  clearBlind(s);
   if (s.i + 1 >= s.words.length) { endSession(); return; }
   s.i++;
   beginWord();
@@ -616,6 +918,7 @@ function nextWord() {
 function endSession() {
   const s = session;
   clearTimeout(s.timer);
+  clearBlind(s);
   clearInterval(clockId);
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.ms += s.activeMs;
@@ -627,13 +930,25 @@ function endSession() {
 }
 function quitSession() {
   clearInterval(clockId);
+  clearBlind(session);
   session = null;
   renderIdle();
 }
 function submit() {
   const s = session;
   if (!s) return;
-  if (s.state === 'wait' || s.state === 'reveal') { nextWord(); return; }
+  if (s.state === 'group') { continueGroup(); return; }
+  if (s.redoing) {
+    if (matches(s.typed)) finishRedo();
+    else { shakeSlots(); toast('还没打对：接着打，或按 Esc 回到刚才'); }
+    return;
+  }
+  if (s.state === 'rewrite') {
+    if (matches(s.typed)) completeRewrite();
+    else { shakeSlots(); toast('照着答案打完整，才能进下一词'); }
+    return;
+  }
+  if (s.state === 'wait' || s.state === 'reveal') { advance(); return; }
   if (s.state !== 'typing') return;
   if (!s.typed) { finishWord('skip'); return; }
   finishWord(matches(s.typed) ? 'ok' : 'wrong');
@@ -641,18 +956,32 @@ function submit() {
 function giveUp() {
   const s = session;
   if (!s) return;
+  if (s.redoing) { cancelRedo(); return; }
   if (s.state === 'typing') finishWord('skip');
-  else if (s.state === 'wait' || s.state === 'reveal') nextWord();
+  else if (s.state === 'wait' || s.state === 'reveal') advance();
+  else if (s.state === 'rewrite') { shakeSlots(); toast('照着答案打一遍才能继续'); }
 }
 function hint() {
   const s = session;
-  if (!s || s.state !== 'typing') return;
+  if (!s || (s.state !== 'typing' && s.state !== 'rewrite')) return;
   const t = s.typed;
   const target = bestVariant(t);
   let i = 0;
   while (i < t.length && i < target.length && t[i].toLowerCase() === target[i].toLowerCase()) i++;
   s.typed = target.slice(0, Math.min(i + 1, target.length));
   ghost.value = s.typed;
+  if (s.redoing) {
+    // 重打期间不再送提示：Tab 只把字母填上，不记提示，也不算用了提示
+    renderSlots();
+    if (matches(s.typed)) finishRedo();
+    return;
+  }
+  if (s.state === 'rewrite') {
+    // 答案本来就显示着，Tab 只是帮一个字一个字地填
+    renderSlots();
+    if (matches(s.typed)) completeRewrite();
+    return;
+  }
   s.hinted = true;
   s.hints++;
   markStart();
@@ -675,11 +1004,36 @@ ghost.addEventListener('input', (e) => {
   const s = session;
   if (!s || s.state === 'done') { ghost.value = ''; return; }
   if (composing || e.isComposing) return;
-  if (s.state !== 'typing') { ghost.value = s.typed; return; }
+  if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
+  if (s.state === 'rewrite') {
+    // 纠正重写：不记击键统计，也不影响本词已经落库的判分
+    s.typed = v;
+    renderSlots();
+    if (matches(v)) completeRewrite();
+    return;
+  }
+  if (s.redoing) {
+    // 重打：不记击键统计，也不判分；跟打模式下敲错照样把单词显示出来
+    const before = s.typed;
+    s.typed = v;
+    if (v.length > before.length) {
+      const target = bestVariant(before);
+      let bad = false;
+      for (let j = before.length; j < v.length; j++) {
+        const t = target[j];
+        if (t == null || v[j].toLowerCase() !== t.toLowerCase()) bad = true;
+      }
+      if (bad) { s.blindOn = false; shakeSlots(); }
+    }
+    renderSlots();
+    renderFeedback();
+    if (matches(v)) finishRedo();
+    return;
+  }
   const prev = s.typed;
   if (v.length > prev.length) {
     const target = bestVariant(prev);
@@ -693,14 +1047,13 @@ ghost.addEventListener('input', (e) => {
     }
     markStart();
     if (bad) {
-      const el = $('#slots');
-      el.classList.remove('shake');
-      void el.offsetWidth;
-      el.classList.add('shake');
+      s.blindOn = false; // 敲错就把单词重新显示出来（跟打不记记忆，不算提示）
+      shakeSlots();
     }
   }
   s.typed = v;
   renderSlots();
+  renderFeedback();
   updateHeadValues();
   if (matches(v)) finishWord('ok');
 });

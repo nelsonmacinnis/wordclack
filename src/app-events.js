@@ -15,12 +15,16 @@ document.addEventListener('keydown', (e) => {
   }
   if (session && session.state !== 'done') {
     if (inField()) return;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (e.key === 'Tab') { e.preventDefault(); hint(); }
     else if (e.key === 'Enter') { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); giveUp(); }
     else if (e.altKey && e.code === 'KeyS') { e.preventDefault(); playAudio(session.cur); }
     else if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); playAudio(session.cur); }
-    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ghost.focus({ preventScroll: true });
+    else if (plain && canBindTextKeys(session) && e.key === ' ') { e.preventDefault(); playAudio(session.cur); }
+    else if (plain && canBindTextKeys(session) && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); redoWord(); }
+    else if (plain && inPause(session) && /^[1-4]$/.test(e.key)) { e.preventDefault(); rateWord(Number(e.key)); }
+    else if (e.key.length === 1 && plain) ghost.focus({ preventScroll: true });
     return;
   }
   if (ui.tab === 'practice' && !session && e.key === 'Enter' && !inField()) {
@@ -65,8 +69,8 @@ $('#setup').addEventListener('change', (e) => {
   else if (t.id === 'setLen') {
     s.showLen = t.checked;
     save();
-    if (session && session.state === 'typing') renderSlots();
-  }
+    if (session && session.state !== 'done') renderSlots();
+  } else if (t.id === 'setBlind') { s.copyBlindMs = Number(t.value); save(); }
   if (!session) renderIdle();
 });
 $('#setup').addEventListener('click', (e) => {
@@ -77,6 +81,7 @@ $('#setup').addEventListener('click', (e) => {
     renderSetup();
     if (session && session.state !== 'done') {
       session.mode = state.settings.mode;
+      clearBlind(session);
       renderStage();
       ghost.focus({ preventScroll: true });
     }
@@ -87,7 +92,7 @@ $('#setup').addEventListener('click', (e) => {
     state.settings.pace = paceBtn.getAttribute('data-pace');
     save();
     renderSetup();
-    if (session && session.state !== 'done') { renderStage(); ghost.focus({ preventScroll: true }); }
+    if (session && session.state !== 'done') { clearBlind(session); renderStage(); ghost.focus({ preventScroll: true }); }
     return;
   }
   if (e.target.closest('#btnStart')) startFromSetup();
@@ -109,6 +114,8 @@ $('#stage').addEventListener('click', (e) => {
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
   } else if (id === 'btnSumAgain') startSession(session.scope);
   else if (id === 'btnSumIdle') { session = null; renderIdle(); }
+  else if (id === 'btnGroupGo') continueGroup();
+  else if (id === 'btnGroupQuit') { if (session) endSession(); }
   else if (session && session.state !== 'done') ghost.focus();
 });
 
