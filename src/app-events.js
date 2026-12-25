@@ -110,7 +110,13 @@ $('#drawer').addEventListener('change', (e) => {
     s.count = Number(t.value); save();
   } else if (t.id === 'setVoice') {
     s.voice = t.value; save();
-    if (typeof preloadUpcomingAudio === 'function') preloadUpcomingAudio(4);
+    if (typeof preloadUpcomingAudio === 'function') preloadUpcomingAudio();
+    if (session && session.cur && s.voice !== 'off') playAudio(session.cur);
+  } else if (t.id === 'setVoiceRate') {
+    const r = Number(t.value);
+    s.voiceRate = isFinite(r) && r >= 0.7 && r <= 2.0 ? r : 1.0;
+    save();
+    if (session && session.cur && s.voice !== 'off') playAudio(session.cur);
   } else if (t.id === 'setLen') {
     s.showLen = t.checked;
     save();

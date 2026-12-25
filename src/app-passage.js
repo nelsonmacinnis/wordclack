@@ -350,13 +350,14 @@ function psgPreloadAhead(run, startIdx) {
   if (!run || !run.sentences || !run.sentences.length) return;
   if (typeof preloadAudioWord !== 'function') return;
   const voicePref = (typeof state !== 'undefined' && state && state.settings && state.settings.voice) || 'online-us';
-  if (voicePref !== 'online-us' && voicePref !== 'online-uk') return;
+  const isOnline = typeof isOnlineVoice === 'function' ? isOnlineVoice(voicePref) : (voicePref === 'online-us' || voicePref === 'online-uk');
+  if (!isOnline) return;
   const from = Math.max(0, startIdx || 0);
   const end = Math.min(run.sentences.length, from + 3);
   for (let i = from; i < end; i++) {
     const s = run.sentences[i];
     const clean = s && s.text ? String(s.text).trim() : '';
-    if (clean && clean.length <= 180) preloadAudioWord(clean, voicePref);
+    if (clean && clean.length <= 180) preloadAudioWord(clean, voicePref, { preferYoudao: true });
   }
 }
 
@@ -392,8 +393,9 @@ function psgSpeakTTS(text, voicePref, rate, onEnd) {
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = voicePref === 'online-uk' ? 'en-GB' : 'en-US';
-    u.rate = Math.max(0.65, Math.min(1.4, Number(rate) || 0.95));
+    const uk = typeof isUkVoice === 'function' ? isUkVoice(voicePref) : (voicePref === 'online-uk' || voicePref === 'youdao-uk' || voicePref === 'tts-uk');
+    u.lang = uk ? 'en-GB' : 'en-US';
+    u.rate = Math.max(0.65, Math.min(1.6, Number(rate) || 1.0));
     const pick = typeof pickBestTtsVoice === 'function' ? pickBestTtsVoice(u.lang) : null;
     if (pick) {
       u.voice = pick;
@@ -422,15 +424,16 @@ function psgSpeakSentence(text, rate, onEnd) {
   psgStopSpeech();
   const token = psgSpeakToken;
   const voicePref = (typeof state !== 'undefined' && state && state.settings && state.settings.voice) || 'online-us';
-  const r = Math.max(0.7, Math.min(1.4, Number(rate) || 1.0));
-
-  const useOnline = (voicePref === 'online-us' || voicePref === 'online-uk') && clean.length <= 180;
+  const r = Math.max(0.7, Math.min(1.6, Number(rate) || 1.0));
+  const isOnline = typeof isOnlineVoice === 'function' ? isOnlineVoice(voicePref) : (voicePref === 'online-us' || voicePref === 'online-uk');
+  const uk = typeof isUkVoice === 'function' ? isUkVoice(voicePref) : (voicePref === 'online-uk' || voicePref === 'youdao-uk');
+  const useOnline = isOnline && clean.length <= 180;
   if (useOnline) {
     try {
-      const entry = typeof preloadAudioWord === 'function' ? preloadAudioWord(clean, voicePref) : null;
+      const entry = typeof preloadAudioWord === 'function' ? preloadAudioWord(clean, voicePref, { preferYoudao: true }) : null;
       const el = entry ? entry.el : (psgAudioEl || (psgAudioEl = new Audio()));
       if (!entry) {
-        el.src = 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(clean) + '&type=' + (voicePref === 'online-uk' ? 1 : 2);
+        el.src = 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(clean) + '&type=' + (uk ? 1 : 2);
       }
       psgAudioEl = el;
       if (typeof audioEl !== 'undefined') audioEl = el;

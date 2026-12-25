@@ -172,7 +172,8 @@ function renderDrawer() {
   }).join('') + '</select></label>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
-  html += '<label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
+  html += '<div class="row2"><label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
+  html += '<label class="f"><span>播音倍速</span><select id="setVoiceRate">' + opt(VOICE_RATES, s.voiceRate || 1.0) + '</select></label></div>';
   html += '<label class="check"><input type="checkbox" id="setLen"' + (s.showLen ? ' checked' : '') + '>默写 / 听写时显示字母长度</label>';
   html += '<label class="check"><input type="checkbox" id="setShowIpa"' + (s.showIpa ? ' checked' : '') + '>显示 IPA 音标</label>';
   html += '<label class="check"><input type="checkbox" id="setShowEtym"' + (s.showEtym ? ' checked' : '') + '>显示词根助记</label>';
