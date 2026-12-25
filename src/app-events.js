@@ -104,7 +104,10 @@ $('#drawer').addEventListener('change', (e) => {
     save();
     renderCtrlBar();
   } else if (t.id === 'setOrder') {
-    s.order = t.value; save();
+    s.order = t.value;
+    if (s.order !== 'random') ui.lastNonRandomOrder = s.order;
+    save();
+    renderCtrlBar();
     if (ui.drawerOpen) renderDrawer();
   } else if (t.id === 'setCount') {
     s.count = Number(t.value); save();
@@ -229,6 +232,26 @@ $('#ctrlBar').addEventListener('click', (e) => {
     renderCtrlBar();
     if (ui.drawerOpen) renderDrawer();
     if (session && session.state !== 'done') { clearBlind(session); renderStage(); }
+    restoreTypingFocus();
+    return;
+  }
+  if (e.target.closest('#btnShuffleOrder')) {
+    const s = state.settings;
+    const toRandom = s.order !== 'random';
+    if (toRandom) {
+      ui.lastNonRandomOrder = s.order;
+      s.order = 'random';
+    } else {
+      const prev = ui.lastNonRandomOrder;
+      s.order = (prev && prev !== 'random' && ORDERS.some((o) => o.id === prev)) ? prev : 'seq';
+    }
+    save();
+    renderCtrlBar();
+    const orderSel = $('#setOrder');
+    if (orderSel) orderSel.value = s.order;
+    if (ui.drawerOpen) renderDrawer();
+    startFromSetup();
+    toast(toRandom ? '已切为乱序出题' : '已切回顺序出题');
     restoreTypingFocus();
     return;
   }
@@ -538,6 +561,7 @@ $('#view-stats').addEventListener('click', (e) => {
 rebuild();
 applySkin();
 ui.libBook = state.settings.bookId;
+if (state.settings.order !== 'random') ui.lastNonRandomOrder = state.settings.order;
 renderSetup();
 renderBadge();
 if (!startFromSetup({ silentAuto: true })) {

@@ -64,14 +64,14 @@
 
 /* Solari 3D 机械翻页字母卡（自动按词长缩放防溢出） */
 [data-skin="solari"] .slots {
-  perspective: 720px; gap: 5px; padding: 6px 4px;
+  perspective: 720px; gap: 5px; padding: 6px 4px; min-height: 72px;
   --flap-w: 44px; --flap-h: 60px; --flap-fs: 31px;
 }
 [data-skin="solari"] .slots[data-len-tier="med"]   { --flap-w: 38px; --flap-h: 52px; --flap-fs: 27px; gap: 4px; }
 [data-skin="solari"] .slots[data-len-tier="long"]  { --flap-w: 31px; --flap-h: 45px; --flap-fs: 22px; gap: 3px; }
 [data-skin="solari"] .slots[data-len-tier="xlong"] { --flap-w: 25px; --flap-h: 38px; --flap-fs: 18px; gap: 2.5px; }
 @media (max-width: 720px) {
-  [data-skin="solari"] .slots { --flap-w: 32px; --flap-h: 46px; --flap-fs: 23px; gap: 3px; }
+  [data-skin="solari"] .slots { --flap-w: 32px; --flap-h: 46px; --flap-fs: 23px; gap: 3px; min-height: 58px; }
   [data-skin="solari"] .slots[data-len-tier="long"]  { --flap-w: 25px; --flap-h: 38px; --flap-fs: 18px; }
   [data-skin="solari"] .slots[data-len-tier="xlong"] { --flap-w: 21px; --flap-h: 33px; --flap-fs: 15px; }
 }
@@ -186,6 +186,8 @@
 [data-skin="playdate"] .pill.wrong { background: #ffc500; color: #1c2119; }
 [data-skin="playdate"] .ctrl-due { background: #ffc500; color: #1c2119; border-color: #1c2119; }
 [data-skin="playdate"] .ctrl-due.on { background: #1c2119; color: #ffc500; }
+[data-skin="playdate"] .ctrl-shuffle { background: #b9c2ac; color: #1c2119; border-color: #1c2119; }
+[data-skin="playdate"] .ctrl-shuffle.on { background: #1c2119; color: #ffc500; border-color: #1c2119; }
 [data-skin="playdate"] .prompt-etym { background: #b9c2ac; border: 1.5px solid #1c2119; color: #1c2119; }
 [data-skin="playdate"] .prompt-etym i { color: #1c2119; text-decoration: underline; }
 [data-skin="playdate"] .prompt-ipa { color: #1c2119; }
@@ -256,34 +258,36 @@
 
 /* 京都留白不对称双栏：左侧竖排中文释义 + 主区大号衬线词标 */
 [data-skin="kyoto"] .stage-main {
-  display: grid; grid-template-columns: auto 1fr; align-items: stretch; gap: 0;
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: stretch; gap: 0;
 }
 [data-skin="kyoto"] .skin-aside {
   display: flex; align-items: center; justify-content: center;
-  padding: 14px 16px 14px 6px; border-right: 1px solid var(--line); min-width: 68px;
+  width: 76px; min-width: 0; padding: 14px 8px; border-right: 1px solid var(--line); overflow: hidden;
 }
 [data-skin="kyoto"] .kyoto-vert {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; max-height: 206px; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: 100%; max-height: 206px; overflow: hidden;
   font-family: var(--font-display); color: var(--text);
 }
 [data-skin="kyoto"] .kyoto-pos {
   font-family: var(--mono); font-size: 10.5px; line-height: 1.2; color: #c73623;
   border: 1px solid rgba(199, 54, 35, .45); padding: 2px 5px; border-radius: 2px;
   writing-mode: horizontal-tb; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 [data-skin="kyoto"] .kyoto-vtext {
   writing-mode: vertical-rl; text-orientation: upright;
   font-size: 14.5px; letter-spacing: .16em; line-height: 1.5; color: #36322b;
-  max-height: 170px; overflow: hidden; text-overflow: ellipsis;
+  max-width: 100%; max-height: 170px; overflow: hidden; text-overflow: ellipsis;
 }
 [data-skin="kyoto"] .stage-body { padding: 24px 24px 36px; }
-[data-skin="kyoto"] .stage.has-heat .stage-body { padding: 14px 20px 32px; min-height: 156px; }
+[data-skin="kyoto"] .stage.has-heat .stage-body { padding: 10px 20px 28px; min-height: 286px; gap: 8px; }
 [data-skin="kyoto"] .stage.has-heat .heat-canvas-wrap { max-height: 218px; }
 [data-skin="kyoto"] .prompt-etym { background: rgba(241, 236, 225, .75); border-color: var(--line); }
 [data-skin="kyoto"] .prompt-etym i { color: #c73623; font-family: var(--font-display); }
 [data-skin="kyoto"] .slots {
   font-family: Georgia, "Times New Roman", "Songti SC", serif;
-  font-weight: 500; letter-spacing: .04em;
+  font-weight: 500; letter-spacing: .04em; min-height: 70px;
   font-size: clamp(34px, 5vw, 56px);
 }
 [data-skin="kyoto"] .slots[data-len-tier="long"]  { font-size: clamp(26px, 3.8vw, 44px); }
@@ -463,11 +467,14 @@
   border: 1px dashed color-mix(in srgb, var(--leica-vf-col) 40%, transparent);
   background: color-mix(in srgb, var(--leica-vf-col) 4%, transparent);
 }
-[data-skin="leica"] .stage.has-heat .stage-body { padding: 10px 10px 32px; min-height: 152px; gap: 8px; }
+[data-skin="leica"] .stage.has-heat .stage-body { padding: 10px 10px 28px; min-height: 286px; gap: 8px; }
 [data-skin="leica"] .stage.has-heat .heat-canvas-wrap { max-height: 196px; }
 [data-skin="leica"][data-leica-safelight="1"] .prompt-etym { background: rgba(28, 5, 5, .9); border-color: #47110d; color: #b83328; }
 [data-skin="leica"][data-leica-safelight="1"] .prompt-etym i { color: #ff4536; }
 [data-skin="leica"][data-leica-safelight="1"] .prompt-ipa { color: #b83328; }
+[data-skin="leica"][data-leica-safelight="1"] .ctrl-shuffle.on {
+  background: #ff3b2c; color: #120202; border-color: #ff3b2c; box-shadow: 0 0 8px rgba(255, 59, 44, .35);
+}
 [data-skin="leica"] .leica-focus-scale {
   margin-top: 6px; padding: 4px 2px 2px; font-family: var(--mono); font-size: 10px; color: var(--muted);
 }
@@ -534,7 +541,7 @@
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55);
 }
 [data-skin="nagra"] .nagra-vu-svg { display: block; width: 150px; height: 62px; }
-[data-skin="nagra"] .stage.has-heat .stage-body { padding: 8px 10px 32px; min-height: 140px; gap: 6px; }
+[data-skin="nagra"] .stage.has-heat .stage-body { padding: 10px 10px 28px; min-height: 286px; gap: 8px; }
 [data-skin="nagra"] .stage.has-heat .heat-canvas-wrap { max-height: 176px; }
 [data-skin="nagra"] .vu-txt { font-family: var(--mono); font-size: 9px; font-weight: 700; fill: #232528; }
 [data-skin="nagra"] .vu-txt.red { fill: #c83022; }
@@ -601,6 +608,7 @@
 [data-skin="swiss"] .heat-toggle.on { background: var(--swiss-accent); color: var(--swiss-accent-ink); border-color: #111; }
 [data-skin="swiss"] .heat-toggle.on .dot { background: var(--swiss-accent-ink); }
 [data-skin="swiss"] .hm-chip.hm-replay { background: var(--swiss-accent); color: var(--swiss-accent-ink); border-color: #111; }
+[data-skin="swiss"] .ctrl-shuffle.on { border-color: #111; }
 [data-skin="swiss"] .link { color: #111; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 [data-skin="swiss"] .link.danger { color: var(--bad); }
 [data-skin="swiss"] .swiss-head {

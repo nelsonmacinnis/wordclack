@@ -22,6 +22,8 @@ import re
 import subprocess
 import urllib.parse
 
+from shuffle_units import reshuffle_book
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CACHE = ROOT / "data" / ".cache"
 OUT = ROOT / "data" / "books"
@@ -313,7 +315,8 @@ def main():
                     row.append([uid, it["word"], pos, mean, shorten(it["ex"], MAX_EXAMPLE), ipa, etym])
                 groups.append(row)
             chapters.append({"id": "c%d" % (len(chapters) + 1), "name": unit_name(u), "groups": groups})
-        book = {"id": slug, "name": name, "chapters": chapters}
+        book = reshuffle_book({"id": slug, "name": name, "chapters": chapters})
+        chapters = book["chapters"]
         books.append(book)
         n = sum(len(g) for c in chapters for g in c["groups"])
         total += n
