@@ -11,6 +11,7 @@ SRC = ROOT / "src"
 STYLES = ["style.css", "skins.css"]
 PARTS = [
     "app-core.js",
+    "app-study.js",
     "app-srs.js",
     "app-skins.js",
     "app-heatmap.js",

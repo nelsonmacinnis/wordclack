@@ -271,6 +271,54 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
 .stat span { font-size: 11px; color: var(--muted); letter-spacing: .4px; }
 .stage-actions { margin-left: auto; display: flex; gap: 8px; }
 
+/* 五步学习：阶段条复用状态栏，输入区与热力画布保持原位。 */
+.study-steps {
+  display: flex; list-style: none; align-items: center; padding: 0; margin: 0;
+  color: var(--muted); font-size: 12.5px; font-weight: 550;
+}
+.study-steps li { display: inline-flex; gap: 6px; white-space: nowrap; align-items: center; }
+.study-steps li + li::before {
+  content: ""; width: clamp(8px, 1.85vw, 24px); height: 1px; background: var(--line);
+  margin: 0 3px 0 9px;
+}
+.study-steps b, .study-choices b {
+  display: inline-grid; place-items: center; width: 20px; height: 20px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); font: 600 12px/1 var(--mono);
+}
+.study-steps li[aria-current] { color: var(--brand); font-weight: 750; }
+.study-steps li[aria-current] b { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.study-steps li.past b { color: var(--brand); background: var(--brand-soft); border-color: transparent; }
+.study-pending, .study-retest { font-weight: 600; font-size: 12px; color: var(--warn); }
+.study-retest span { margin-left: 8px; color: var(--muted); font-weight: 500; }
+.study-cloze {
+  max-width: 720px; font: 600 clamp(17px, 2vw, 23px)/1.5 var(--font-display);
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.study-cloze .blank { font-family: var(--mono); letter-spacing: 2px; color: var(--brand); }
+.study-choices {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  max-width: 100%; margin-top: 5px;
+}
+.study-choices button {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  padding: 9px 12px; font-size: 14px; max-width: 255px; overflow-wrap: anywhere;
+  border-radius: var(--radius-sm); border: var(--border-w) solid var(--line);
+  background: var(--panel-2); color: var(--text);
+}
+.study-choices button:hover { border-color: var(--brand); }
+.study-choices b { flex-shrink: 0; color: var(--brand); }
+.study-tip { gap: 14px; color: var(--muted); }
+.study-tip button { pointer-events: auto; }
+.study-skip { background: transparent; color: inherit; border: 0; padding: 4px 0; font-size: 12.5px; }
+.study-skip:hover { color: var(--brand); }
+.stage[data-step]:not([data-step=""]) .feedback { min-height: 30px; }
+@media (max-width: 620px) {
+  .study-steps { order: 3; flex-basis: 100%; justify-content: center; }
+  .study-steps li { gap: 3px; font-size: 12px; }
+  .study-steps li + li::before { width: 4px; margin: 0 1px 0 4px; }
+  .study-steps b { width: 16px; height: 16px; font-size: 10px; }
+}
+
 .stage-main { position: relative; flex: 1; display: flex; flex-direction: column; }
 .stage-body {
   position: relative; flex: 1; display: flex; flex-direction: column;
@@ -339,7 +387,8 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
 .slots[data-len-tier="long"] { font-size: clamp(22px, 3.3vw, 38px); }
 .slots[data-len-tier="xlong"] { font-size: clamp(19px, 2.8vw, 32px); }
 .ch { display: inline-block; white-space: pre; }
-.ch.todo { color: var(--slot-todo); }
+.ch.todo,
+.stage[data-step="2"] .ch.given { color: var(--slot-todo); }
 .ch.ok { color: var(--ok); }
 .ch.bad { color: var(--bad); background: var(--bad-soft); border-radius: 4px; }
 .ch.answer { color: var(--warn); }
@@ -677,6 +726,7 @@ td.a { white-space: nowrap; text-align: right; }
 
 /* Solari 3D 机械翻页字母卡（自动按词长缩放防溢出） */
 [data-skin="solari"] .slots {
+  --slot-todo: #5b6578;
   perspective: 720px; gap: 5px; padding: 6px 4px; min-height: 72px;
   --flap-w: 44px; --flap-h: 60px; --flap-fs: 31px;
 }
@@ -708,7 +758,6 @@ td.a { white-space: nowrap; text-align: right; }
 }
 [data-skin="solari"] .ch.flap .flap-hinge::before { left: 1px; }
 [data-skin="solari"] .ch.flap .flap-hinge::after { right: 1px; }
-[data-skin="solari"] .ch.flap.todo { color: #5b6578; }
 [data-skin="solari"] .ch.flap.is-cur { border-color: var(--brand); box-shadow: 0 0 0 1px rgba(245, 196, 0, .4), 0 3px 8px rgba(0, 0, 0, .55); }
 [data-skin="solari"] .ch.flap.ok { color: #f5c400; border-color: #4c4620; }
 [data-skin="solari"] .ch.flap.bad { color: #ff6b5b; background: linear-gradient(180deg, #3c1c1a 0%, #2a1211 49%, #120808 50%, #2f1413 51%, #200d0d 100%); border-color: #7a2c26; }
@@ -1176,11 +1225,16 @@ td.a { white-space: nowrap; text-align: right; }
 }
 [data-skin="nagra"] .stage-body .prompt-etym i { color: #e8924f; }
 [data-skin="nagra"] .stage-body .speaker { background: #26292e; border-color: #464950; color: #f2ead8; }
-[data-skin="nagra"] .stage-body .ch.todo { color: #67635b; }
+[data-skin="nagra"] .stage-body .slots { --slot-todo: #67635b; }
 [data-skin="nagra"] .stage-body .ch.ok { color: #f5b95b; }
 [data-skin="nagra"] .stage-body .ch.bad { color: #ff6c5c; background: rgba(255, 108, 92, .22); }
 [data-skin="nagra"] .stage-body .ch.answer { color: #ff9c47; }
 [data-skin="nagra"] .stage-body .feedback .ans { color: #f5e6c8; }
+[data-skin="nagra"] .stage-body .study-tip { color: #c7c0b0; }
+[data-skin="nagra"] .stage-body .study-cloze .blank { color: #f5b95b; }
+[data-skin="nagra"] .stage-body .feedback.ok { color: #94d8b7; }
+[data-skin="nagra"] .stage-body .feedback.bad { color: #ff847a; }
+[data-skin="nagra"] .stage-body .feedback.warn { color: #f5b95b; }
 @media (max-width: 640px) {
   [data-skin="nagra"] .nagra-deck { grid-template-columns: 64px 1fr 64px; gap: 6px; }
   [data-skin="nagra"] .nagra-reel-svg { width: 60px; height: 60px; }
@@ -1601,6 +1655,8 @@ const DEFAULT_SETTINGS = {
   pace: 'learn',
   order: 'seq',
   count: 20,
+  guided: true,
+  retest: true,
   voice: 'online-us',
   voiceRate: 1.0,
   showLen: true,
@@ -1640,6 +1696,8 @@ function normalizeState(raw) {
   const cnt = Number(out.settings.count);
   out.settings.count = isNaN(cnt) || cnt < 0 ? 20 : cnt;
   out.settings.showLen = out.settings.showLen !== false;
+  out.settings.guided = out.settings.guided !== false;
+  out.settings.retest = out.settings.retest !== false;
   out.settings.showIpa = out.settings.showIpa !== false;
   out.settings.showEtym = out.settings.showEtym !== false;
   if (SKIN_IDS.indexOf(out.settings.skin) < 0) out.settings.skin = 'solari';
@@ -2205,6 +2263,9 @@ function startSession(scope, opts) {
     i: 0,
     mode: scope.mode || state.settings.mode,
     results: [],
+    lesson: null,
+    retests: [],
+    retest: null,
     cur: null,
     typed: '',
     state: 'typing',
@@ -2267,7 +2328,11 @@ function startBlind(s) {
 
 function beginWord(silentAudio) {
   const s = session;
-  s.cur = s.words[s.i];
+  s.cur = s.retest ? s.words[s.retest.index] : s.words[s.i];
+  s.lesson = needsLesson(s) ? {
+    step: 1, exercise: null, recorded: false, elapsed: 0, letters: 0, silent: silentAudio,
+  } : null;
+  if (s.lesson || s.retest) s.hasTyped = false;
   s.typed = '';
   s.hinted = false;
   s.state = 'typing';
@@ -2281,7 +2346,7 @@ function beginWord(silentAudio) {
   s.srsPrev = null;
   startBlind(s);
   ghost.value = '';
-  if (!silentAudio && autoPlayOnAppear(s.mode)) playAudio(s.cur);
+  if (!silentAudio && (s.lesson || autoPlayOnAppear(s.mode))) playAudio(s.cur);
   skinOnWordChange(s);
   renderStage();
   preloadUpcomingAudio();
@@ -2289,7 +2354,8 @@ function beginWord(silentAudio) {
 
 function elapsedMs() {
   const s = session;
-  return s.activeMs + (s.state === 'typing' && s.wordStartAt ? Date.now() - s.wordStartAt : 0);
+  const prior = s.lesson && !s.lesson.recorded ? s.lesson.elapsed : 0;
+  return s.activeMs + prior + (s.state === 'typing' && s.wordStartAt ? Date.now() - s.wordStartAt : 0);
 }
 function bestVariant(typed) {
   const w = session.cur;
@@ -2306,7 +2372,7 @@ function bestVariant(typed) {
 const matches = (v) => session.cur.v.some((x) => x.toLowerCase() === v.toLowerCase());
 function markStart() {
   if (!session) return;
-  if (!session.wordStartAt) session.wordStartAt = Date.now();
+  if (!session.wordStartAt && countsTyping(session)) session.wordStartAt = Date.now();
   if (!session.hasTyped) {
     session.hasTyped = true;
     syncPracticeChrome();
@@ -2326,16 +2392,22 @@ function renderStage() {
   if (!s) return;
   $('#stage').setAttribute('data-mode', s.mode);
   $('#stage').setAttribute('data-state', s.state);
+  $('#stage').dataset.step = s.retest ? 'retest' : s.lesson ? String(s.lesson.step) : '';
   skinRenderStageChrome(s);
   renderHead();
   renderPrompt();
   renderSlots();
   renderFeedback();
-  const rateKeys = '<span><kbd>1</kbd>–<kbd>4</kbd> 自评</span>';
+  const rateKeys = s.retest || s.mode === 'copy' ? '' : '<span><kbd>1</kbd>–<kbd>4</kbd> 自评</span>';
   const textKeys = '<span><kbd>空格</kbd> 重播</span><span><kbd>R</kbd> 重打</span>';
   const skinKeys = '<span><kbd>Alt</kbd>+<kbd>H</kbd> 热力</span><span><kbd>Alt</kbd>+<kbd>T</kbd> 换肤</span>';
-  $('#keys').innerHTML = s.state === 'rewrite'
-    ? '<span><kbd>Tab</kbd> 填字母</span><span>照着答案打对才进下一词</span>' +
+  $('#keys').innerHTML = isWarmup(s)
+    ? (isStudyPreview(s) ? '<span><kbd>Enter</kbd> 开始跟打</span><span><kbd>空格</kbd> 重播</span>' :
+      '<span><kbd>Tab</kbd> 补一个字母</span><span><kbd>Esc</kbd> 重新看词</span>') +
+      '<span><kbd>→</kbd> 直接默写</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 发音</span>' + skinKeys
+    : isChoice(s) ? '<span><kbd>1</kbd>–<kbd>3</kbd> 选择释义</span><span><kbd>Esc</kbd> 看答案</span>' + skinKeys
+    : s.state === 'rewrite'
+    ? '<span><kbd>Tab</kbd> 填字母</span><span>照着答案打对才能继续</span>' +
       '<span><kbd>Alt</kbd>+<kbd>S</kbd> 发音</span>' + rateKeys + skinKeys
     : '<span><kbd>Tab</kbd> 提示</span><span><kbd>Enter</kbd> 提交/继续</span>' +
       '<span><kbd>Esc</kbd> 看答案</span><span><kbd>Alt</kbd>+<kbd>S</kbd> 发音</span>' +
@@ -2344,12 +2416,15 @@ function renderStage() {
 }
 
 function renderHead() {
+  const s = session;
+  const study = s.state !== 'done' && s.state !== 'group' ? studyHeadHtml(s) : '';
   $('#stageHead').innerHTML =
     '<div class="stat"><b id="hProg">0 / 0</b><span>进度</span></div>' +
-    '<div class="stat"><b id="hAcc">100%</b><span>准确率</span></div>' +
+    (study || ('<div class="stat"><b id="hAcc">100%</b><span>准确率</span></div>' +
     '<div class="stat"><b id="hWpm">0</b><span>WPM</span></div>' +
     '<div class="stat"><b id="hTime">0:00</b><span>用时</span></div>' +
-    '<div class="stat"><b id="hCombo">0</b><span>连击</span></div>' +
+    '<div class="stat"><b id="hCombo">0</b><span>连击</span></div>')) +
+    (s.retests.length && s.state !== 'done' ? '<span class="study-pending">待复测 ' + s.retests.length + '</span>' : '') +
     '<div class="stage-actions"><button type="button" class="btn sm" id="btnAgain">重新开始</button>' +
     '<button type="button" class="btn sm" id="btnQuit">结束本轮</button></div>';
   updateHeadValues();
@@ -2360,10 +2435,12 @@ function updateHeadValues() {
   const total = s.keysOk + s.keysBad;
   const acc = total ? Math.round((s.keysOk / total) * 100) : 100;
   const ms = elapsedMs();
-  const chars = s.chars + (s.state === 'typing' ? s.typed.length : 0);
+  const prior = s.lesson && !s.lesson.recorded ? s.lesson.letters : 0;
+  const chars = s.chars + prior + (s.state === 'typing' && s.wordStartAt ? s.typed.length : 0);
   const wpm = ms > 1500 ? Math.round((chars / 5) / (ms / 60000)) : 0;
   if (wpm > s.bestWpm) s.bestWpm = wpm;
-  const progTxt = Math.min(s.i + 1, s.words.length) + ' / ' + s.words.length;
+  const position = s.state === 'done' ? s.results.length : Math.min(s.i + 1, s.words.length);
+  const progTxt = position + ' / ' + s.words.length;
   setText('#hProg', progTxt);
   setText('#hAcc', acc + '%');
   setText('#hWpm', String(wpm));
@@ -2372,11 +2449,10 @@ function updateHeadValues() {
   setText('#cProg', progTxt);
   setText('#cAcc', acc + '%');
   setText('#cWpm', String(wpm));
-  const doneCount = s.state === 'done' ? s.words.length : s.results.length;
   skinUpdateTelemetry({
     i: s.i,
     total: s.words.length,
-    doneCount: doneCount,
+    doneCount: s.results.length,
     acc: acc,
     wpm: wpm,
     ms: ms,
@@ -2401,7 +2477,7 @@ function blankExample(w) {
 function promptMetaHtml(s) {
   const w = s.cur;
   if (!w) return '';
-  const revealed = s.state !== 'typing';
+  const revealed = s.state !== 'typing' || (s.lesson && s.lesson.step <= 2);
   const isCopy = s.mode === 'copy';
   const copyBlindActive = isCopy && s.state === 'typing' && !!s.blindOn;
   const hasIpa = !!state.settings.showIpa && !!w.ipa;
@@ -2427,7 +2503,11 @@ function renderPrompt() {
   const speakerSm = '<button type="button" class="speaker sm" id="btnSpeak" title="播放发音（不算提示）">🔊</button>';
   const meta = promptMetaHtml(s);
   let html = '';
-  if (s.mode === 'copy') {
+  if (s.lesson && !revealed && !s.redoing) {
+    html = studyPrompt(s, speakerSm, meta);
+  } else if (s.retest && !revealed && s.mode === 'dictation') {
+    html = speakerSm + meaningHtml(w, true);
+  } else if (s.mode === 'copy') {
     html = speakerSm + meaningHtml(w, false) + meta + exampleHtml(w);
   } else if (s.mode === 'dictation') {
     html = speakerSm + meaningHtml(w, true) + meta + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
@@ -2448,7 +2528,9 @@ function renderSlots() {
   const target = bestVariant(s.typed);
   // 遮住时只画已经敲出来的字母，不泄露词长
   const n = isBlinded(s) ? s.typed.length : Math.max(target.length, s.typed.length);
-  const showLen = mode === 'copy' || state.settings.showLen;
+  const guidedCopy = !!s.lesson && s.lesson.step <= 2;
+  const showWord = guidedCopy || isChoice(s);
+  const showLen = mode === 'copy' || showWord || state.settings.showLen;
   const items = [];
   for (let i = 0; i < n; i++) {
     const t = target[i];
@@ -2462,6 +2544,8 @@ function renderSlots() {
       if (c == null) { cls = 'answer'; ch = t; }
       else if (c.toLowerCase() === t.toLowerCase()) { cls = 'ok'; ch = t; }
       else { cls = 'bad'; ch = c; }
+    } else if (c == null && showWord) {
+      cls = 'given'; ch = t;
     } else if (c == null) {
       cls = 'todo';
       // 不显示长度时未填的格子一律留空：不下划线、不占宽度，空格也不画
@@ -2488,7 +2572,7 @@ function renderSlots() {
   }
 
   let html = '';
-  const activeInput = s.state === 'typing' || s.state === 'rewrite';
+  const activeInput = (s.state === 'typing' || s.state === 'rewrite') && !isStudyPreview(s) && !isChoice(s);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     html += '<span class="ch ' + it.cls + (it.isSp ? ' sp' : '') + '">' + (it.isSp ? '&nbsp;' : esc(it.ch)) + '</span>';
@@ -2502,7 +2586,9 @@ function renderFeedback() {
   const s = session;
   const el = $('#feedback');
   const isHint = s.lastResult === 'hint';
-  const missText = s.lastResult === 'skip'
+  const missText = s.retest ? '复测未通过，保留在错词本'
+    : s.lesson && s.lesson.step === 5 && s.lastResult === 'wrong' ? '应用答错了，已加入错词本'
+    : s.lastResult === 'skip'
     ? '不会，已加入错词本'
     : isHint
       ? '用了提示，记为待复习'
@@ -2513,14 +2599,22 @@ function renderFeedback() {
       (s.redoDone ? '已重打一遍，按 Enter 继续' : '按 Enter 继续');
   } else if (s.state === 'rewrite') {
     el.className = isHint ? 'feedback warn' : 'feedback bad';
-    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>照着再打一遍，打对才进下一词';
+    const follow = s.lesson && s.lesson.step === 4 ? '重写后进入应用' : '照着再打一遍';
+    const later = !s.retest && s.retests.length && s.retests[s.retests.length - 1].index === s.i;
+    el.innerHTML = missText + '<span class="ans">' + esc(s.cur.v.join(' / ')) + '</span>' +
+      follow + (later ? ' · 本轮稍后复测' : '');
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
-    // 走到 reveal 一定是没用提示的（用了提示会进 rewrite / wait），所以这里只有两种文案
-    el.textContent = (s.redoDone ? '重打完成' : '正确') + (state.settings.pace === 'learn' ? ' · 按 Enter 继续' : '');
+    const last = s.results && s.results[s.results.length - 1];
+    const message = s.retest ? '复测通过 · 保留首次记录' :
+      s.lesson && last && last.result !== 'ok' ? '应用正确 · 保留默写记录' : '正确';
+    el.textContent = (s.redoDone ? '重打完成' : message) + (state.settings.pace === 'learn' || s.retest ? ' · 按 Enter 继续' : '');
   } else if (s.redoing) {
     el.className = 'feedback';
     el.textContent = '不看答案，再打一遍 · Esc 回到刚才';
+  } else if (s.lesson || s.retest) {
+    el.className = 'feedback study-tip';
+    el.innerHTML = studyTip(s);
   } else if (s.mode === 'copy' && s.blindOn && s.typed === '') {
     el.className = 'feedback';
     el.textContent = Date.now() < s.blindUntil ? '先记住它，马上就会消失' : '凭记忆敲，敲错会重新显示';
@@ -2566,14 +2660,22 @@ function renderGroup() {
   syncPracticeChrome();
 }
 
+function wordsForAnotherTry(s) {
+  return s.results.filter((r) => r.result !== 'ok' && r.retest !== 'ok')
+    .map((r) => model.words.get(r.k)).filter(Boolean);
+}
+function summaryWordList(label, words) {
+  if (!words.length) return '';
+  return '<div class="wrong-list">' + label + ' · ' + words.slice(0, 12).map((w) => esc(w.w)).join('、') +
+    (words.length > 12 ? ' 等 ' + words.length + ' 词' : '') + '</div>';
+}
 function renderSummary() {
   const s = session;
   const total = s.results.length;
   const ok = s.results.filter((r) => r.result === 'ok').length;
-  const bad = s.results.filter((r) => r.result !== 'ok');
   const acc = total ? Math.round((ok / total) * 100) : 0;
   const wpm = s.activeMs > 1500 ? Math.round((s.chars / 5) / (s.activeMs / 60000)) : 0;
-  const badWords = bad.map((r) => model.words.get(r.k)).filter(Boolean);
+  const badWords = wordsForAnotherTry(s);
   let html = '<h2>本轮完成</h2><div class="grid">' +
     '<div class="cell"><b>' + total + '</b><span>练习词数</span></div>' +
     '<div class="cell"><b>' + acc + '%</b><span>一次答对</span></div>' +
@@ -2583,10 +2685,16 @@ function renderSummary() {
     html += '<div class="wrong-list">最高连击 ' + s.bestCombo + ' · 最高 WPM ' + s.bestWpm + '</div>';
   }
   if (s.newlyMastered) html += '<div class="wrong-list">新增掌握 ' + s.newlyMastered + ' 词</div>';
-  if (badWords.length) {
-    html += '<div class="wrong-list">待复习：' + badWords.slice(0, 12).map((w) => esc(w.w)).join('、') +
-      (badWords.length > 12 ? ' 等 ' + badWords.length + ' 词' : '') + '</div>';
+  const retests = s.results.filter((r) => r.retest);
+  if (retests.length) {
+    const passed = retests.filter((r) => r.retest === 'ok');
+    const left = retests.filter((r) => r.retest === 'pending').length;
+    html += '<div class="wrong-list study-report">错词复测 · 独立答对 ' + passed.length +
+      ' 词 · 仍需练习 ' + (retests.length - passed.length - left) + ' 词' +
+      (left ? ' · 未复测 ' + left + ' 词' : '') + '</div>';
+    html += summaryWordList('复测通过，按原计划复习', passed.map((r) => model.words.get(r.k)).filter(Boolean));
   }
+  html += summaryWordList('待巩固', badWords);
   const topBad = Object.keys(s.keyBad || {})
     .sort((a, b) => s.keyBad[b] - s.keyBad[a] || (s.keyN[b] || 0) - (s.keyN[a] || 0))
     .slice(0, 3);
@@ -2616,12 +2724,14 @@ function finishWord(result) {
   const s = session;
   const w = s.cur;
   clearBlind(s);
+  const final = result === 'ok' && s.hinted && !isWarmup(s) ? 'hint' : result;
+  if (s.retest) { showExtraResult(s, final); return; }
+  if (handleStudyAnswer(s, final)) return;
   const now = Date.now();
-  const spent = s.wordStartAt ? now - s.wordStartAt : 0;
+  const spent = (s.wordStartAt ? now - s.wordStartAt : 0) + (s.lesson ? s.lesson.elapsed : 0);
   s.activeMs += spent;
   s.wordStartAt = 0;
   // 口径：用了提示即使拼对也只记「待复习」，并且和答错一样要照着答案重写一遍
-  const final = result === 'ok' && s.hinted ? 'hint' : result;
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.n++;
   if (s.mode !== 'copy') {
@@ -2638,8 +2748,11 @@ function finishWord(result) {
     rec.t = now;
     state.progress[w.k] = rec;
   }
-  s.results.push({ k: w.k, result: final, ms: spent });
-  if (final === 'ok') s.chars += w.w.length;
+  const entry = { k: w.k, result: final, ms: spent };
+  s.results.push(entry);
+  scheduleRetest(s, entry);
+  const written = s.lesson ? s.lesson.letters + (s.lesson.exercise && s.lesson.exercise.cloze ? s.typed.length : 0) : w.w.length;
+  if (final === 'ok') s.chars += written;
   s.lastResult = final;
   // 连击：只有不靠提示一次答对才算
   if (final === 'ok') { s.combo++; if (s.combo > s.bestCombo) s.bestCombo = s.combo; }
@@ -2647,7 +2760,7 @@ function finishWord(result) {
   // 按组统计，用来做速度模式的每组小结
   const g = s.group;
   g.n++;
-  if (final === 'ok') { g.ok++; g.chars += w.w.length; }
+  if (final === 'ok') { g.ok++; g.chars += written; }
   g.ms += spent;
   const gwpm = g.ms > 1500 ? Math.round((g.chars / 5) / (g.ms / 60000)) : 0;
   if (gwpm > g.bestWpm) g.bestWpm = gwpm;
@@ -2681,11 +2794,14 @@ function completeRewrite() {
   const s = session;
   if (!s || s.state !== 'rewrite') return;
   const w = s.cur;
-  const rec = state.progress[w.k];
-  if (rec) rec.corrected = (rec.corrected || 0) + 1;
   const last = s.results[s.results.length - 1];
-  if (last && last.k === w.k) last.corrected = true;
-  save();
+  if (!s.retest && last && last.k === w.k && !last.corrected) {
+    const rec = state.progress[w.k];
+    if (rec) rec.corrected = (rec.corrected || 0) + 1;
+    last.corrected = true;
+    save();
+  }
+  if (s.lesson && s.lesson.step === 4) { enterStudyStep(5); return; }
   advance();
 }
 function shakeSlots() {
@@ -2752,6 +2868,7 @@ function cancelRedo() {
 function rateWord(q) {
   const s = session;
   if (!inPause(s)) return;
+  if (s.retest) { toast('本轮复测保留首次评分'); return; }
   if (s.mode === 'copy') { toast('跟打不记记忆，不用自评'); return; }
   const item = SELF_RATINGS.find((x) => x.q === q);
   if (!item) return;
@@ -2794,18 +2911,22 @@ function nextWord() {
   const s = session;
   clearTimeout(s.timer);
   clearBlind(s);
+  if (beginDueRetest(s)) return;
   if (s.i + 1 >= s.words.length) { endSession(); return; }
   s.i++;
   beginWord(false);
 }
 function endSession() {
   const s = session;
+  if (!s || s.state === 'done') return;
   clearTimeout(s.timer);
   clearBlind(s);
   clearInterval(clockId);
   const day = state.daily[todayStr()] || (state.daily[todayStr()] = { n: 0, ok: 0, ms: 0 });
   day.ms += s.activeMs;
   s.state = 'done';
+  $('#stage').dataset.state = 'done';
+  $('#stage').dataset.step = '';
   save();
   renderHead();
   renderSummary();
@@ -2821,6 +2942,8 @@ function submit() {
   const s = session;
   if (!s) return;
   if (s.state === 'group') { continueGroup(); return; }
+  if (isStudyPreview(s)) { enterStudyStep(2); return; }
+  if (isChoice(s)) { toast('按数字键或点击选项'); return; }
   if (s.redoing) {
     if (matches(s.typed)) finishRedo();
     else { shakeSlots(); toast('还没打对：接着打，或按 Esc 回到刚才'); }
@@ -2833,6 +2956,7 @@ function submit() {
   }
   if (s.state === 'wait' || s.state === 'reveal') { advance(); return; }
   if (s.state !== 'typing') return;
+  if ((s.lesson || s.retest) && !s.typed) { toast('开始拼写，或按 Esc 查看答案'); return; }
   if (!s.typed) { finishWord('skip'); return; }
   finishWord(matches(s.typed) ? 'ok' : 'wrong');
 }
@@ -2840,6 +2964,10 @@ function giveUp() {
   const s = session;
   if (!s) return;
   if (s.redoing) { cancelRedo(); return; }
+  if (isWarmup(s)) {
+    if (!isStudyPreview(s)) enterStudyStep(1);
+    return;
+  }
   if (s.state === 'typing') finishWord('skip');
   else if (s.state === 'wait' || s.state === 'reveal') advance();
   else if (s.state === 'rewrite') { shakeSlots(); toast('照着答案打一遍才能继续'); }
@@ -2847,6 +2975,7 @@ function giveUp() {
 function hint() {
   const s = session;
   if (!s || (s.state !== 'typing' && s.state !== 'rewrite')) return;
+  if (isStudyPreview(s) || isChoice(s)) return;
   const t = s.typed;
   const target = bestVariant(t);
   let i = 0;
@@ -2863,8 +2992,7 @@ function hint() {
     if (matches(s.typed)) completeRewrite();
     return;
   }
-  s.hinted = true;
-  s.hints++;
+  if (!isWarmup(s)) { s.hinted = true; s.hints++; }
   s.lastKeyAt = 0;
   markStart();
   skinOnKeystroke(normKey(s.typed[s.typed.length - 1] || ''), true, false);
@@ -2908,6 +3036,7 @@ ghost.addEventListener('input', (e) => {
   if (!s || s.state === 'done') { ghost.value = ''; return; }
   if (composing || e.isComposing) return;
   if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
+  if (isChoice(s)) { ghost.value = ''; return; }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
   if (shortcutGuard) {
     if (Date.now() > shortcutGuard.until) {
@@ -2919,6 +3048,8 @@ ghost.addEventListener('input', (e) => {
       return;
     }
   }
+  // 先过滤快捷键补发的字符，避免重播空格把认识词卡切到跟打。
+  if (isStudyPreview(s) && v) enterStudyStep(2);
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
@@ -2957,8 +3088,11 @@ ghost.addEventListener('input', (e) => {
     for (let j = prev.length; j < v.length; j++) {
       const t = target[j];
       const hit = t != null && v[j].toLowerCase() === t.toLowerCase();
-      if (hit) s.keysOk++;
-      else { s.keysBad++; bad = true; }
+      if (!hit) bad = true;
+      if (countsTyping(s)) {
+        if (hit) s.keysOk++;
+        else s.keysBad++;
+      }
       const ck = normKey(v[j]);
       if (ck) lastCk = ck;
       if (s.mode === 'copy') {
@@ -2999,6 +3133,206 @@ ghost.addEventListener('blur', () => {
   if (session) session.lastKeyAt = 0;
   if (session && session.state !== 'done' && session.state !== 'group' && !modalOpen() && !ui.drawerOpen) $('#focusTip').classList.remove('hidden');
 });
+
+/* 五步学习与同轮复测。阶段、队列、复测结果只属于当前练习，不写入长期进度。 */
+const STUDY_STEPS = ['认识', '跟打', '回忆', '默写', '应用'];
+const RETEST_GAP = 3;
+
+function needsLesson(s) {
+  // 专项复习直接检索记忆，避免先展示答案。
+  return !s.retest && state.settings.guided && state.settings.pace === 'learn' &&
+    s.mode === 'dictation' && s.scope.type === 'chapter' && !P(s.cur.k).c;
+}
+function lessonChanged(s) {
+  return s && s.state === 'typing' && !s.redoing && !!s.lesson !== needsLesson(s);
+}
+function countsTyping(s) {
+  return !isWarmup(s) && !s.retest && !(s.lesson && s.lesson.recorded);
+}
+
+function isWarmup(s) {
+  return !!s.lesson && s.lesson.step <= 3;
+}
+function isChoice(s) {
+  return !!s.lesson && s.lesson.step === 5 && !!s.lesson.exercise.choices &&
+    s.state === 'typing' && !s.redoing;
+}
+function isStudyPreview(s) {
+  return !!s.lesson && s.lesson.step === 1;
+}
+
+// 只挖掉完整的词或短语。避免把 art 从 party 中挖掉，或把不同词形当作原形。
+function makeCloze(w) {
+  const text = w.example.trim();
+  if (!text) return '';
+  const forms = w.v.slice().sort((a, b) => b.length - a.length).map(reEsc).join('|');
+  const pattern = new RegExp('(^|[^a-zA-Z])(?:' + forms + ')(?![a-zA-Z])', 'gi');
+  const masked = text.replace(pattern, '$1\u0001');
+  if (!masked.includes('\u0001') || !/[a-zA-Z]/.test(masked)) return '';
+  return esc(masked).replace(/\u0001/g, '<span class="blank">_____</span>');
+}
+
+function applicationExercise(w, words) {
+  const cloze = makeCloze(w);
+  if (cloze) return { cloze: cloze };
+  // 没有合适的原句时用真实词义辨析，优先选本轮其他同词性的词。
+  const labels = new Set([w.meaning]);
+  const add = (other) => {
+    if (other.meaning && !other.v.some((v) => w.v.includes(v))) labels.add(other.meaning);
+    return labels.size >= 3;
+  };
+  words.some((other) => other.pos === w.pos && add(other));
+  if (labels.size < 3) words.some(add);
+  if (labels.size < 3) {
+    for (const other of model.words.values()) if (add(other)) break;
+  }
+  return { choices: shuffle(Array.from(labels)) };
+}
+
+function enterStudyStep(step) {
+  const s = session;
+  const lesson = s.lesson;
+  if (!lesson || (step !== 1 && step <= lesson.step) || step > 5) return;
+  if (step === 2 && lesson.silent) {
+    lesson.silent = false;
+    playAudio(s.cur);
+  }
+  if (step === 5) lesson.exercise = applicationExercise(s.cur, s.words);
+  lesson.step = step;
+  s.typed = '';
+  if (step === 3) {
+    // 预填约四成字母，至少保留一个字母供回忆。允许退格改用其他拼写变体。
+    const n = Math.min(s.cur.w.length - 1, Math.max(1, Math.round(s.cur.w.length * .4)));
+    s.typed = s.cur.w.slice(0, n);
+  }
+  s.state = 'typing';
+  s.wordStartAt = 0;
+  s.lastKeyAt = 0;
+  s.hinted = false;
+  s.hasTyped = false;
+  ghost.value = s.typed;
+  renderStage();
+  restoreTypingFocus();
+}
+
+function answerChoice(index) {
+  const s = session;
+  if (!s || !isChoice(s)) return;
+  const meaning = s.lesson.exercise.choices[index];
+  if (meaning == null) return;
+  s.typed = s.cur.w;
+  finishWord(meaning === s.cur.meaning ? 'ok' : 'wrong');
+  restoreTypingFocus();
+}
+
+function studyHeadHtml(s) {
+  if (s.retest) {
+    return '<div class="study-retest" role="status">错词复测 <span>第 ' +
+      (s.retest.index + 1) + ' 词</span></div>';
+  }
+  if (!s.lesson) return '';
+  const step = s.lesson.step;
+  return '<ol class="study-steps" aria-label="学习阶段">' +
+    STUDY_STEPS.map((name, i) => {
+      const n = i + 1;
+      const attr = n === step ? ' aria-current="step"' : n < step ? ' class="past"' : '';
+      return '<li' + attr + '><b>' + n + '</b>' + name + '</li>';
+    }).join('') + '</ol>';
+}
+
+function studyPrompt(s, speaker, meta) {
+  const w = s.cur;
+  if (s.lesson.step <= 2) return speaker + meaningHtml(w, true) + meta + exampleHtml(w);
+  if (s.lesson.step < 5) return speaker + meaningHtml(w, true);
+  if (isChoice(s)) {
+    return speaker + '<div class="listen-tip">选择这个词的含义</div>' +
+      '<div class="study-choices">' + s.lesson.exercise.choices.map((meaning, i) =>
+        '<button type="button" data-choice="' + i + '"><b>' + (i + 1) + '</b>' + esc(meaning) + '</button>'
+      ).join('') + '</div>';
+  }
+  if (s.lesson.exercise.cloze) {
+    return speaker + '<div class="study-cloze">' + s.lesson.exercise.cloze + '</div>';
+  }
+  return speaker + meaningHtml(w, true);
+}
+
+function studyTip(s) {
+  if (s.retest) return '不看答案，再试一次 · 复测不重复计分';
+  if (!s.lesson) return '';
+  switch (s.lesson.step) {
+    case 1:
+      return '<button type="button" class="btn sm primary" id="btnStudyStart">开始跟打 ↵</button>' +
+        '<button type="button" class="study-skip" id="btnStudySkip">已认识，直接默写 →</button>';
+    case 2: return '照着拼写一遍，打对后进入回忆';
+    case 3: return '补全剩下的字母';
+    case 4: return '根据释义默写完整单词';
+    case 5: return isChoice(s) ? '按数字键或点击选项' : '根据例句，拼出空缺的词';
+  }
+}
+
+// 每个词只产生一条结果。前 3 步用于练习，默写与应用合并判分，首次失误即保留。
+function handleStudyAnswer(s, final) {
+  const lesson = s.lesson;
+  if (!lesson) return false;
+  if (lesson.step <= 3) {
+    if (lesson.step === 1 || final === 'ok') enterStudyStep(lesson.step + 1);
+    else { shakeSlots(); toast('再试一下，按 Tab 补一个字母'); }
+    return true;
+  }
+  if (lesson.step === 4 && final === 'ok') {
+    lesson.elapsed = s.wordStartAt ? Date.now() - s.wordStartAt : 0;
+    lesson.letters = s.typed.length;
+    enterStudyStep(5);
+    return true;
+  }
+  if (lesson.recorded) {
+    // 默写已失误且已计分，应用仍可完成，但不能再写一条成绩。
+    showExtraResult(s, final);
+    return true;
+  }
+  lesson.recorded = true;
+  return false;
+}
+
+function scheduleRetest(s, result) {
+  if (result.result === 'ok' || s.mode === 'copy' || state.settings.pace !== 'learn' ||
+      !state.settings.retest) return;
+  s.retests.push({ index: s.i, after: s.results.length + RETEST_GAP, mode: s.mode, result: result });
+  result.retest = 'pending';
+}
+
+// 原题游标 s.i 只在开始下一道原题时移动。复测不占本轮词数，也不再入队。
+function beginDueRetest(s) {
+  const oldMode = s.mode;
+  if (s.retest) {
+    s.mode = s.retest.resumeMode;
+    s.retest = null;
+  }
+  const next = s.retests[0];
+  if (!next || (s.results.length < next.after && s.i + 1 < s.words.length)) {
+    if (s.mode !== oldMode) renderCtrlBar();
+    return false;
+  }
+  s.retest = s.retests.shift();
+  s.retest.resumeMode = s.mode;
+  s.mode = s.retest.mode;
+  if (s.mode !== oldMode) renderCtrlBar();
+  beginWord(false);
+  return true;
+}
+
+function showExtraResult(s, final) {
+  s.lastResult = final;
+  s.wordStartAt = 0;
+  if (s.retest) s.retest.result.retest = final;
+  s.state = final === 'ok' ? 'reveal' : 'rewrite';
+  if (s.state === 'rewrite') {
+    s.typed = '';
+    ghost.value = '';
+  }
+  renderStage();
+  if (s.mode === 'dictation') playAudio(s.cur);
+}
 
 /* ============================================================
  * wordclack · 间隔重复（SM-2 SRS）与热力弱键反哺出题纯逻辑模块
@@ -3732,7 +4066,7 @@ function skinRenderSlotsHtml(items, s) {
 
   let html = '';
   let stagger = 0;
-  const activeInput = s.state === 'typing' || s.state === 'rewrite';
+  const activeInput = (s.state === 'typing' || s.state === 'rewrite') && !isStudyPreview(s) && !isChoice(s);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const tok = it.cls + ':' + it.ch;
@@ -3979,7 +4313,8 @@ function skinRenderStageChrome(s) {
     if (inPractice && s.cur) {
       asideEl.classList.remove('hidden');
       const hiddenListen = s.mode === 'listen' && s.state === 'typing';
-      const rawMean = (hiddenListen ? '听音辨字 · 静待落键' : (s.cur.meaning || '无释义')).trim();
+      const hideMeaning = s.lesson && s.lesson.step === 5 && s.state === 'typing';
+      const rawMean = (hideMeaning ? '学以致用' : hiddenListen ? '听音辨字 · 静待落键' : (s.cur.meaning || '无释义')).trim();
       const truncMean = rawMean.length > 18 ? rawMean.slice(0, 17) + '…' : rawMean;
       const posTxt = hiddenListen ? '听' : (s.cur.pos || '词');
       asideEl.innerHTML =
@@ -9107,6 +9442,8 @@ function renderDrawer() {
   }).join('') + '</select></label>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
+  html += '<label class="check"><input type="checkbox" id="setGuided"' + (s.guided ? ' checked' : '') + '>新词五步学习（默写 · 学习）</label>';
+  html += '<label class="check"><input type="checkbox" id="setRetest"' + (s.retest ? ' checked' : '') + '>错词隔 3 词复测（默写或听写 · 学习）</label>';
   html += '<div class="row2"><label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
   html += '<label class="f"><span>播音倍速</span><select id="setVoiceRate">' + opt(VOICE_RATES, s.voiceRate || 1.0) + '</select></label></div>';
   html += '<label class="check"><input type="checkbox" id="setLen"' + (s.showLen ? ' checked' : '') + '>默写 / 听写时显示字母长度</label>';
@@ -11317,6 +11654,24 @@ document.addEventListener('keydown', (e) => {
   if (ui.tab === 'practice' && session && session.state !== 'done') {
     if (inField()) return;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && isChoice(session) && /^[1-3]$/.test(e.key)) {
+      e.preventDefault();
+      suppressShortcutKey(e.key);
+      if (!e.repeat) answerChoice(Number(e.key) - 1);
+      return;
+    }
+    if (plain && isWarmup(session) && e.key === 'ArrowRight') {
+      e.preventDefault();
+      enterStudyStep(4);
+      return;
+    }
+    if (plain && isStudyPreview(session) && e.key === ' ') {
+      e.preventDefault();
+      suppressShortcutKey(e.key);
+      session.lesson.silent = false;
+      playAudio(session.cur);
+      return;
+    }
     if (e.key === 'Tab') { e.preventDefault(); hint(); }
     else if (e.key === 'Enter') { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); giveUp(); }
@@ -11385,6 +11740,19 @@ $('#drawer').addEventListener('change', (e) => {
     if (ui.drawerOpen) renderDrawer();
   } else if (t.id === 'setCount') {
     s.count = Number(t.value); save();
+  } else if (t.id === 'setGuided') {
+    s.guided = t.checked;
+    save();
+    if (lessonChanged(session) && !(session.lesson && session.lesson.recorded)) beginWord(true);
+  } else if (t.id === 'setRetest') {
+    s.retest = t.checked;
+    if (!s.retest && session && session.state !== 'done') {
+      session.retests.forEach((item) => { delete item.result.retest; });
+      session.retests.length = 0;
+      renderHead();
+      renderFeedback();
+    }
+    save();
   } else if (t.id === 'setVoice') {
     s.voice = t.value; save();
     if (typeof preloadUpcomingAudio === 'function') preloadUpcomingAudio();
@@ -11481,8 +11849,16 @@ $('#ctrlBar').addEventListener('change', (e) => {
 });
 $('#ctrlBar').addEventListener('click', (e) => {
   const modeBtn = e.target.closest('#ctrlMode button');
+  const paceBtn = e.target.closest('#setPace button');
+  if ((modeBtn || paceBtn) && session && session.state !== 'done' &&
+      (session.retest || (session.lesson && session.lesson.recorded))) {
+    toast('请先完成当前词，再切换模式或节奏');
+    restoreTypingFocus();
+    return;
+  }
   if (modeBtn) {
     const nextMode = modeBtn.getAttribute('data-mode');
+    if (session && session.mode === nextMode && session.state !== 'done') { restoreTypingFocus(); return; }
     state.settings.mode = nextMode;
     if (session && session.state !== 'done') {
       session.mode = nextMode;
@@ -11493,19 +11869,27 @@ $('#ctrlBar').addEventListener('click', (e) => {
     save();
     renderCtrlBar();
     if (session && session.state !== 'done') {
+      if (lessonChanged(session)) {
+        beginWord(false);
+        restoreTypingFocus();
+        return;
+      }
       renderStage();
       if (session.state === 'typing' && autoPlayOnAppear(nextMode)) playAudio(session.cur);
     }
     restoreTypingFocus();
     return;
   }
-  const paceBtn = e.target.closest('#setPace button');
   if (paceBtn) {
+    if (state.settings.pace === paceBtn.getAttribute('data-pace')) { restoreTypingFocus(); return; }
     state.settings.pace = paceBtn.getAttribute('data-pace');
     save();
     renderCtrlBar();
     if (ui.drawerOpen) renderDrawer();
-    if (session && session.state !== 'done') { clearBlind(session); renderStage(); }
+    if (session && session.state !== 'done') {
+      if (lessonChanged(session)) beginWord(false);
+      else { clearBlind(session); renderStage(); }
+    }
     restoreTypingFocus();
     return;
   }
@@ -11615,15 +11999,19 @@ $('#stage').addEventListener('click', (e) => {
   }
   const btn = e.target.closest('button');
   const id = btn ? btn.id : '';
-  if (id === 'btnStartBig') startFromSetup();
+  if (id === 'btnStudyStart') enterStudyStep(2);
+  else if (id === 'btnStudySkip') enterStudyStep(4);
+  else if (btn && btn.hasAttribute('data-choice')) answerChoice(Number(btn.dataset.choice));
+  else if (id === 'btnStartBig') startFromSetup();
   else if (id === 'btnAgain') { if (session) startSession(session.scope); }
   else if (id === 'btnQuit') { if (session) endSession(); }
   else if (id === 'btnSpeak') {
+    if (session && isStudyPreview(session)) session.lesson.silent = false;
     if (session) playAudio(session.cur);
     restoreTypingFocus();
   }
   else if (id === 'btnSumWrong') {
-    const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
+    const bad = wordsForAnotherTry(session);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
   } else if (id === 'btnSumWeakKeys') {
     const keys = (btn.getAttribute('data-keys') || '').split(',').filter((k) => /^[a-z]$/.test(k));

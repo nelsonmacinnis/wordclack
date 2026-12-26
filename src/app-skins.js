@@ -323,7 +323,7 @@ function skinRenderSlotsHtml(items, s) {
 
   let html = '';
   let stagger = 0;
-  const activeInput = s.state === 'typing' || s.state === 'rewrite';
+  const activeInput = (s.state === 'typing' || s.state === 'rewrite') && !isStudyPreview(s) && !isChoice(s);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const tok = it.cls + ':' + it.ch;
@@ -570,7 +570,8 @@ function skinRenderStageChrome(s) {
     if (inPractice && s.cur) {
       asideEl.classList.remove('hidden');
       const hiddenListen = s.mode === 'listen' && s.state === 'typing';
-      const rawMean = (hiddenListen ? '听音辨字 · 静待落键' : (s.cur.meaning || '无释义')).trim();
+      const hideMeaning = s.lesson && s.lesson.step === 5 && s.state === 'typing';
+      const rawMean = (hideMeaning ? '学以致用' : hiddenListen ? '听音辨字 · 静待落键' : (s.cur.meaning || '无释义')).trim();
       const truncMean = rawMean.length > 18 ? rawMean.slice(0, 17) + '…' : rawMean;
       const posTxt = hiddenListen ? '听' : (s.cur.pos || '词');
       asideEl.innerHTML =
