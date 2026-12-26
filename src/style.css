@@ -370,7 +370,8 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
 .slots[data-len-tier="long"] { font-size: clamp(22px, 3.3vw, 38px); }
 .slots[data-len-tier="xlong"] { font-size: clamp(19px, 2.8vw, 32px); }
 .ch { display: inline-block; white-space: pre; }
-.ch.todo { color: var(--slot-todo); }
+.ch.todo,
+.stage[data-step="2"] .ch.given { color: var(--slot-todo); }
 .ch.ok { color: var(--ok); }
 .ch.bad { color: var(--bad); background: var(--bad-soft); border-radius: 4px; }
 .ch.answer { color: var(--warn); }

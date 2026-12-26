@@ -45,6 +45,7 @@ document.addEventListener('keydown', (e) => {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (plain && isChoice(session) && /^[1-3]$/.test(e.key)) {
       e.preventDefault();
+      suppressShortcutKey(e.key);
       if (!e.repeat) answerChoice(Number(e.key) - 1);
       return;
     }
@@ -55,6 +56,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (plain && isStudyPreview(session) && e.key === ' ') {
       e.preventDefault();
+      suppressShortcutKey(e.key);
       session.lesson.silent = false;
       playAudio(session.cur);
       return;

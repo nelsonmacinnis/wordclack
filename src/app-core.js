@@ -1176,8 +1176,9 @@ function renderFeedback() {
       follow + (later ? ' · 本轮稍后复测' : '');
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
+    const last = s.results && s.results[s.results.length - 1];
     const message = s.retest ? '复测通过 · 保留首次记录' :
-      s.lesson && s.results[s.results.length - 1].result !== 'ok' ? '应用正确 · 保留默写记录' : '正确';
+      s.lesson && last && last.result !== 'ok' ? '应用正确 · 保留默写记录' : '正确';
     el.textContent = (s.redoDone ? '重打完成' : message) + (state.settings.pace === 'learn' || s.retest ? ' · 按 Enter 继续' : '');
   } else if (s.redoing) {
     el.className = 'feedback';
@@ -1607,11 +1608,6 @@ ghost.addEventListener('input', (e) => {
   if (composing || e.isComposing) return;
   if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
   if (isChoice(s)) { ghost.value = ''; return; }
-  if (isStudyPreview(s) && ghost.value) {
-    const input = ghost.value;
-    enterStudyStep(2);
-    ghost.value = input;
-  }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
   if (shortcutGuard) {
     if (Date.now() > shortcutGuard.until) {
@@ -1623,6 +1619,8 @@ ghost.addEventListener('input', (e) => {
       return;
     }
   }
+  // 先过滤快捷键补发的字符，避免重播空格把认识词卡切到跟打。
+  if (isStudyPreview(s) && v) enterStudyStep(2);
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;

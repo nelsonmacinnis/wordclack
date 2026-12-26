@@ -32,6 +32,42 @@ async function run(browser) {
     assert.deepEqual(await p.locator('#stage').evaluate((e) => [e.dataset.step, e.dataset.state]),
       [String(step), status]);
   }
+  // 模拟快捷键被处理后，输入法仍补发 beforeinput 或绕过它直接写入 input。
+  async function checkShortcutLeak(key) {
+    const result = await p.locator('#ghost').evaluate((input, key) => {
+      const keyEvent = (name) => new KeyboardEvent(name, { key, bubbles: true, cancelable: true });
+      const inputEvent = (name) => new InputEvent(name, {
+        data: key, inputType: 'insertText', bubbles: true, cancelable: name === 'beforeinput',
+      });
+      const handled = !input.dispatchEvent(keyEvent('keydown'));
+      const blocked = !input.dispatchEvent(inputEvent('beforeinput'));
+      input.value += key;
+      input.dispatchEvent(inputEvent('input'));
+      input.dispatchEvent(keyEvent('keyup'));
+      const released = input.dispatchEvent(inputEvent('beforeinput'));
+      return { handled, blocked, released, value: input.value };
+    }, key);
+    assert.deepEqual(result, { handled: true, blocked: true, released: true, value: '' });
+  }
+  async function checkLetterColors() {
+    const colors = await p.locator('#slots').evaluate((slots) => {
+      const color = (sel) => getComputedStyle(slots.querySelector(sel)).color;
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--slot-todo)';
+      slots.appendChild(probe);
+      const todo = getComputedStyle(probe).color;
+      probe.remove();
+      return { given: color('.ch.given'), ok: color('.ch.ok'), todo };
+    });
+    assert.equal(colors.given, colors.todo);
+    assert.notEqual(colors.given, colors.ok);
+  }
+  async function checkFullBrightness() {
+    assert.ok(await p.locator('#slots').evaluate((slots) => {
+      const given = slots.querySelector('.ch.given');
+      return given && getComputedStyle(given).color === getComputedStyle(slots).color;
+    }));
+  }
   async function apply(word, meaning) {
     await at(5);
     if (await p.locator('[data-choice]').count()) {
@@ -49,17 +85,32 @@ async function run(browser) {
 
   // 真实雅思章节，覆盖全部皮肤、词组、英美拼写，以及例句里只有变形的词。
   await load({ heatmapOn: true });
+  await checkShortcutLeak(' ');
+  await at(1);
   for (let i = 0; i < words.length; i++) {
     const [id, raw, , meaning] = words[i];
     const word = raw.split('/').pop();
     await at(1);
     if (i > 0 && i < 7) await click('#skinBtn');
     assert.equal(await text('#hProg'), (i + 1) + ' / 20');
-    assert.ok(await p.locator('#slots .given').count());
+    await checkFullBrightness();
     if (!i) await click('#btnStudyStart');
     else await press('Enter');
     await at(2);
-    await type(word);
+    if (i < 7) {
+      await type(word[0]);
+      await checkLetterColors();
+      if (await p.locator('html[data-skin="leica"]').count()) {
+        await click('[data-skin-act="leica-safelight"]');
+        await checkLetterColors();
+        await press('Escape');
+        await at(1);
+        await checkFullBrightness();
+        await press('Enter');
+        await type(word[0]);
+      }
+      await type(word.slice(1));
+    } else await type(word);
     await at(3);
     const prefix = await p.inputValue('#ghost');
     assert.ok(word.startsWith(prefix) && prefix.length < word.length);
@@ -149,8 +200,10 @@ async function run(browser) {
   await type('art');
   await at(5);
   assert.equal(await p.locator('[data-choice]').count(), 3);
+  await checkFullBrightness();
   assert.doesNotMatch(await text('#skinAside'), /绘画/);
-  await p.locator('[data-choice]').filter({ hasNotText: '绘画' }).first().click();
+  const wrongIndex = await p.locator('[data-choice]').filter({ hasNotText: '绘画' }).first().getAttribute('data-choice');
+  await checkShortcutLeak(String(Number(wrongIndex) + 1));
   await at(5, 'rewrite');
   await type('art');
   await at('retest');
@@ -172,6 +225,7 @@ async function run(browser) {
   await at('', 'done');
   assert.equal((await day()).ok, 1);
   console.log('✓ 无例句、子串误匹配、大小写、多个空、单词轮次、鼠标选义');
+  console.log('✓ 词卡亮度、跟打颜色（含暗房红灯）、重播与选义快捷键防漏字');
 
   await load({ count: 1 });
   await click('[data-mode="copy"]');

@@ -64,6 +64,7 @@
 
 /* Solari 3D 机械翻页字母卡（自动按词长缩放防溢出） */
 [data-skin="solari"] .slots {
+  --slot-todo: #5b6578;
   perspective: 720px; gap: 5px; padding: 6px 4px; min-height: 72px;
   --flap-w: 44px; --flap-h: 60px; --flap-fs: 31px;
 }
@@ -95,7 +96,6 @@
 }
 [data-skin="solari"] .ch.flap .flap-hinge::before { left: 1px; }
 [data-skin="solari"] .ch.flap .flap-hinge::after { right: 1px; }
-[data-skin="solari"] .ch.flap.todo { color: #5b6578; }
 [data-skin="solari"] .ch.flap.is-cur { border-color: var(--brand); box-shadow: 0 0 0 1px rgba(245, 196, 0, .4), 0 3px 8px rgba(0, 0, 0, .55); }
 [data-skin="solari"] .ch.flap.ok { color: #f5c400; border-color: #4c4620; }
 [data-skin="solari"] .ch.flap.bad { color: #ff6b5b; background: linear-gradient(180deg, #3c1c1a 0%, #2a1211 49%, #120808 50%, #2f1413 51%, #200d0d 100%); border-color: #7a2c26; }
@@ -563,7 +563,7 @@
 }
 [data-skin="nagra"] .stage-body .prompt-etym i { color: #e8924f; }
 [data-skin="nagra"] .stage-body .speaker { background: #26292e; border-color: #464950; color: #f2ead8; }
-[data-skin="nagra"] .stage-body .ch.todo { color: #67635b; }
+[data-skin="nagra"] .stage-body .slots { --slot-todo: #67635b; }
 [data-skin="nagra"] .stage-body .ch.ok { color: #f5b95b; }
 [data-skin="nagra"] .stage-body .ch.bad { color: #ff6c5c; background: rgba(255, 108, 92, .22); }
 [data-skin="nagra"] .stage-body .ch.answer { color: #ff9c47; }

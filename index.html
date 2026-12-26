@@ -387,7 +387,8 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
 .slots[data-len-tier="long"] { font-size: clamp(22px, 3.3vw, 38px); }
 .slots[data-len-tier="xlong"] { font-size: clamp(19px, 2.8vw, 32px); }
 .ch { display: inline-block; white-space: pre; }
-.ch.todo { color: var(--slot-todo); }
+.ch.todo,
+.stage[data-step="2"] .ch.given { color: var(--slot-todo); }
 .ch.ok { color: var(--ok); }
 .ch.bad { color: var(--bad); background: var(--bad-soft); border-radius: 4px; }
 .ch.answer { color: var(--warn); }
@@ -725,6 +726,7 @@ td.a { white-space: nowrap; text-align: right; }
 
 /* Solari 3D 机械翻页字母卡（自动按词长缩放防溢出） */
 [data-skin="solari"] .slots {
+  --slot-todo: #5b6578;
   perspective: 720px; gap: 5px; padding: 6px 4px; min-height: 72px;
   --flap-w: 44px; --flap-h: 60px; --flap-fs: 31px;
 }
@@ -756,7 +758,6 @@ td.a { white-space: nowrap; text-align: right; }
 }
 [data-skin="solari"] .ch.flap .flap-hinge::before { left: 1px; }
 [data-skin="solari"] .ch.flap .flap-hinge::after { right: 1px; }
-[data-skin="solari"] .ch.flap.todo { color: #5b6578; }
 [data-skin="solari"] .ch.flap.is-cur { border-color: var(--brand); box-shadow: 0 0 0 1px rgba(245, 196, 0, .4), 0 3px 8px rgba(0, 0, 0, .55); }
 [data-skin="solari"] .ch.flap.ok { color: #f5c400; border-color: #4c4620; }
 [data-skin="solari"] .ch.flap.bad { color: #ff6b5b; background: linear-gradient(180deg, #3c1c1a 0%, #2a1211 49%, #120808 50%, #2f1413 51%, #200d0d 100%); border-color: #7a2c26; }
@@ -1224,7 +1225,7 @@ td.a { white-space: nowrap; text-align: right; }
 }
 [data-skin="nagra"] .stage-body .prompt-etym i { color: #e8924f; }
 [data-skin="nagra"] .stage-body .speaker { background: #26292e; border-color: #464950; color: #f2ead8; }
-[data-skin="nagra"] .stage-body .ch.todo { color: #67635b; }
+[data-skin="nagra"] .stage-body .slots { --slot-todo: #67635b; }
 [data-skin="nagra"] .stage-body .ch.ok { color: #f5b95b; }
 [data-skin="nagra"] .stage-body .ch.bad { color: #ff6c5c; background: rgba(255, 108, 92, .22); }
 [data-skin="nagra"] .stage-body .ch.answer { color: #ff9c47; }
@@ -2604,8 +2605,9 @@ function renderFeedback() {
       follow + (later ? ' · 本轮稍后复测' : '');
   } else if (s.state === 'reveal') {
     el.className = 'feedback ok';
+    const last = s.results && s.results[s.results.length - 1];
     const message = s.retest ? '复测通过 · 保留首次记录' :
-      s.lesson && s.results[s.results.length - 1].result !== 'ok' ? '应用正确 · 保留默写记录' : '正确';
+      s.lesson && last && last.result !== 'ok' ? '应用正确 · 保留默写记录' : '正确';
     el.textContent = (s.redoDone ? '重打完成' : message) + (state.settings.pace === 'learn' || s.retest ? ' · 按 Enter 继续' : '');
   } else if (s.redoing) {
     el.className = 'feedback';
@@ -3035,11 +3037,6 @@ ghost.addEventListener('input', (e) => {
   if (composing || e.isComposing) return;
   if (s.state !== 'typing' && s.state !== 'rewrite') { ghost.value = s.typed; return; }
   if (isChoice(s)) { ghost.value = ''; return; }
-  if (isStudyPreview(s) && ghost.value) {
-    const input = ghost.value;
-    enterStudyStep(2);
-    ghost.value = input;
-  }
   let v = ghost.value.replace(/[\u00A0\u2000-\u200B\u202F\u205F\u3000]/g, ' ').replace(/\s+/g, ' ');
   if (shortcutGuard) {
     if (Date.now() > shortcutGuard.until) {
@@ -3051,6 +3048,8 @@ ghost.addEventListener('input', (e) => {
       return;
     }
   }
+  // 先过滤快捷键补发的字符，避免重播空格把认识词卡切到跟打。
+  if (isStudyPreview(s) && v) enterStudyStep(2);
   const maxLen = Math.max.apply(null, s.cur.v.map((x) => x.length)) + 2;
   if (v.length > maxLen) v = v.slice(0, maxLen);
   if (v !== ghost.value) ghost.value = v;
@@ -11657,6 +11656,7 @@ document.addEventListener('keydown', (e) => {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (plain && isChoice(session) && /^[1-3]$/.test(e.key)) {
       e.preventDefault();
+      suppressShortcutKey(e.key);
       if (!e.repeat) answerChoice(Number(e.key) - 1);
       return;
     }
@@ -11667,6 +11667,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (plain && isStudyPreview(session) && e.key === ' ') {
       e.preventDefault();
+      suppressShortcutKey(e.key);
       session.lesson.silent = false;
       playAudio(session.cur);
       return;
