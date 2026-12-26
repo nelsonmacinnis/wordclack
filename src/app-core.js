@@ -368,7 +368,7 @@ function rebuild() {
   model = { books: books, chapters: chapterMap, words: wordMap };
   const s = state.settings;
   if (!chapterMap.has(s.bookId + '/' + s.chapterId)) {
-    const b = books[0];
+    const b = books.find((x) => x.id === s.bookId) || books[0];
     const c = b && b.chapters[0];
     s.bookId = b ? b.id : '';
     s.chapterId = c ? c.id : '';
@@ -1029,9 +1029,16 @@ function promptMetaHtml(s) {
   const revealed = s.state !== 'typing';
   const isCopy = s.mode === 'copy';
   const copyBlindActive = isCopy && s.state === 'typing' && !!s.blindOn;
-  const showIpa = !!state.settings.showIpa && !!w.ipa && (isCopy || revealed);
-  const showEtym = !!state.settings.showEtym && !!w.etym && (isCopy ? !copyBlindActive : revealed);
-  if (!showIpa && !showEtym) return '';
+  const hasIpa = !!state.settings.showIpa && !!w.ipa;
+  const hasEtym = !!state.settings.showEtym && !!w.etym;
+  if (!hasIpa && !hasEtym) return '';
+  const showIpa = hasIpa && (isCopy || revealed);
+  const showEtym = hasEtym && (isCopy ? !copyBlindActive : revealed);
+  if (!showIpa && !showEtym) {
+    return s.mode === 'listen'
+      ? ''
+      : '<div class="prompt-meta is-placeholder" aria-hidden="true">&nbsp;</div>';
+  }
   return '<div class="prompt-meta">' +
     (showIpa ? '<span class="prompt-ipa">' + esc(w.ipa) + '</span>' : '') +
     (showEtym ? '<span class="prompt-etym"><i>词根</i>' + esc(w.etym) + '</span>' : '') +
@@ -1051,7 +1058,11 @@ function renderPrompt() {
     html = speakerSm + meaningHtml(w, true) + meta + (revealed ? exampleHtml(w) : (w.example ? '<div class="example">' + blankExample(w) + '</div>' : ''));
   } else {
     html = '<button type="button" class="speaker" id="btnSpeak" title="重播发音">🔊</button>';
-    html += revealed ? meaningHtml(w, false) + meta + exampleHtml(w) : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>';
+    html += '<div class="prompt-reveal">' +
+      (revealed
+        ? meaningHtml(w, false) + meta + exampleHtml(w)
+        : '<div class="listen-tip">听发音拼写 · Alt+S 或 Ctrl+空格 重播</div>') +
+      '</div>';
   }
   $('#prompt').innerHTML = html;
 }

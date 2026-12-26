@@ -3,7 +3,7 @@
  * ============================================================ */
 
 const LIB_PAGE_SIZE = 200;
-const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '', libLimit: LIB_PAGE_SIZE, drawerOpen: false };
+const ui = { tab: 'practice', libBook: '', libChapter: '', libQuery: '', libLimit: LIB_PAGE_SIZE, drawerOpen: false, lastNonRandomOrder: '' };
 let statsKey = '';
 let statsHoverKey = '';
 
@@ -122,6 +122,11 @@ function renderCtrlBar() {
   const paceBtns = PACES.map((p) =>
     '<button type="button" data-pace="' + p.id + '" title="' + esc(p.desc) + '"' +
     (p.id === s.pace ? ' class="on"' : '') + '>' + esc(p.name) + '</button>').join('');
+  const isRandom = s.order === 'random';
+  const shuffleBtnHtml =
+    '<button type="button" class="btn sm ctrl-shuffle' + (isRandom ? ' on' : '') +
+    '" id="btnShuffleOrder" aria-pressed="' + (isRandom ? 'true' : 'false') +
+    '" title="' + (isRandom ? '当前为乱序出题，点击切回顺序出题' : '一键切换为乱序出题') + '">🔀 乱序</button>';
   const dueN = dueCount();
   const activeDue = !!(session && session.state !== 'done' && session.scope && session.scope.type === 'due');
   const dueBtnHtml = dueN > 0
@@ -135,6 +140,7 @@ function renderCtrlBar() {
       '<div class="seg-mini" id="ctrlMode" role="group" aria-label="练习模式">' + modeBtns + '</div>' +
       '<span class="ctrl-sep"></span>' +
       '<div class="seg-mini" id="setPace" role="group" aria-label="节奏档位">' + paceBtns + '</div>' +
+      shuffleBtnHtml +
       '<span class="ctrl-sep"></span>' +
       '<div class="ctrl-stats" aria-label="实时练习指标">' +
         '<span>进度<b id="cProg">—</b></span>' +
