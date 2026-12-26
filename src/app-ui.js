@@ -178,6 +178,8 @@ function renderDrawer() {
   }).join('') + '</select></label>';
   html += '<div class="row2"><label class="f"><span>顺序</span><select id="setOrder">' + opt(ORDERS, s.order) + '</select></label>';
   html += '<label class="f"><span>本轮词数</span><select id="setCount">' + opt(COUNTS, s.count) + '</select></label></div>';
+  html += '<label class="check"><input type="checkbox" id="setGuided"' + (s.guided ? ' checked' : '') + '>新词五步学习（默写 · 学习）</label>';
+  html += '<label class="check"><input type="checkbox" id="setRetest"' + (s.retest ? ' checked' : '') + '>错词隔 3 词复测（默写或听写 · 学习）</label>';
   html += '<div class="row2"><label class="f"><span>发音</span><select id="setVoice">' + opt(VOICES, s.voice) + '</select></label>';
   html += '<label class="f"><span>播音倍速</span><select id="setVoiceRate">' + opt(VOICE_RATES, s.voiceRate || 1.0) + '</select></label></div>';
   html += '<label class="check"><input type="checkbox" id="setLen"' + (s.showLen ? ' checked' : '') + '>默写 / 听写时显示字母长度</label>';

@@ -568,6 +568,11 @@
 [data-skin="nagra"] .stage-body .ch.bad { color: #ff6c5c; background: rgba(255, 108, 92, .22); }
 [data-skin="nagra"] .stage-body .ch.answer { color: #ff9c47; }
 [data-skin="nagra"] .stage-body .feedback .ans { color: #f5e6c8; }
+[data-skin="nagra"] .stage-body .study-tip { color: #c7c0b0; }
+[data-skin="nagra"] .stage-body .study-cloze .blank { color: #f5b95b; }
+[data-skin="nagra"] .stage-body .feedback.ok { color: #94d8b7; }
+[data-skin="nagra"] .stage-body .feedback.bad { color: #ff847a; }
+[data-skin="nagra"] .stage-body .feedback.warn { color: #f5b95b; }
 @media (max-width: 640px) {
   [data-skin="nagra"] .nagra-deck { grid-template-columns: 64px 1fr 64px; gap: 6px; }
   [data-skin="nagra"] .nagra-reel-svg { width: 60px; height: 60px; }

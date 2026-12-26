@@ -254,6 +254,54 @@ textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-s
 .stat span { font-size: 11px; color: var(--muted); letter-spacing: .4px; }
 .stage-actions { margin-left: auto; display: flex; gap: 8px; }
 
+/* 五步学习：阶段条复用状态栏，输入区与热力画布保持原位。 */
+.study-steps {
+  display: flex; list-style: none; align-items: center; padding: 0; margin: 0;
+  color: var(--muted); font-size: 12.5px; font-weight: 550;
+}
+.study-steps li { display: inline-flex; gap: 6px; white-space: nowrap; align-items: center; }
+.study-steps li + li::before {
+  content: ""; width: clamp(8px, 1.85vw, 24px); height: 1px; background: var(--line);
+  margin: 0 3px 0 9px;
+}
+.study-steps b, .study-choices b {
+  display: inline-grid; place-items: center; width: 20px; height: 20px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); font: 600 12px/1 var(--mono);
+}
+.study-steps li[aria-current] { color: var(--brand); font-weight: 750; }
+.study-steps li[aria-current] b { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.study-steps li.past b { color: var(--brand); background: var(--brand-soft); border-color: transparent; }
+.study-pending, .study-retest { font-weight: 600; font-size: 12px; color: var(--warn); }
+.study-retest span { margin-left: 8px; color: var(--muted); font-weight: 500; }
+.study-cloze {
+  max-width: 720px; font: 600 clamp(17px, 2vw, 23px)/1.5 var(--font-display);
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.study-cloze .blank { font-family: var(--mono); letter-spacing: 2px; color: var(--brand); }
+.study-choices {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  max-width: 100%; margin-top: 5px;
+}
+.study-choices button {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  padding: 9px 12px; font-size: 14px; max-width: 255px; overflow-wrap: anywhere;
+  border-radius: var(--radius-sm); border: var(--border-w) solid var(--line);
+  background: var(--panel-2); color: var(--text);
+}
+.study-choices button:hover { border-color: var(--brand); }
+.study-choices b { flex-shrink: 0; color: var(--brand); }
+.study-tip { gap: 14px; color: var(--muted); }
+.study-tip button { pointer-events: auto; }
+.study-skip { background: transparent; color: inherit; border: 0; padding: 4px 0; font-size: 12.5px; }
+.study-skip:hover { color: var(--brand); }
+.stage[data-step]:not([data-step=""]) .feedback { min-height: 30px; }
+@media (max-width: 620px) {
+  .study-steps { order: 3; flex-basis: 100%; justify-content: center; }
+  .study-steps li { gap: 3px; font-size: 12px; }
+  .study-steps li + li::before { width: 4px; margin: 0 1px 0 4px; }
+  .study-steps b { width: 16px; height: 16px; font-size: 10px; }
+}
+
 .stage-main { position: relative; flex: 1; display: flex; flex-direction: column; }
 .stage-body {
   position: relative; flex: 1; display: flex; flex-direction: column;

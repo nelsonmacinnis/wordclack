@@ -43,6 +43,22 @@ document.addEventListener('keydown', (e) => {
   if (ui.tab === 'practice' && session && session.state !== 'done') {
     if (inField()) return;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && isChoice(session) && /^[1-3]$/.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) answerChoice(Number(e.key) - 1);
+      return;
+    }
+    if (plain && isWarmup(session) && e.key === 'ArrowRight') {
+      e.preventDefault();
+      enterStudyStep(4);
+      return;
+    }
+    if (plain && isStudyPreview(session) && e.key === ' ') {
+      e.preventDefault();
+      session.lesson.silent = false;
+      playAudio(session.cur);
+      return;
+    }
     if (e.key === 'Tab') { e.preventDefault(); hint(); }
     else if (e.key === 'Enter') { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); giveUp(); }
@@ -111,6 +127,19 @@ $('#drawer').addEventListener('change', (e) => {
     if (ui.drawerOpen) renderDrawer();
   } else if (t.id === 'setCount') {
     s.count = Number(t.value); save();
+  } else if (t.id === 'setGuided') {
+    s.guided = t.checked;
+    save();
+    if (lessonChanged(session) && !(session.lesson && session.lesson.recorded)) beginWord(true);
+  } else if (t.id === 'setRetest') {
+    s.retest = t.checked;
+    if (!s.retest && session && session.state !== 'done') {
+      session.retests.forEach((item) => { delete item.result.retest; });
+      session.retests.length = 0;
+      renderHead();
+      renderFeedback();
+    }
+    save();
   } else if (t.id === 'setVoice') {
     s.voice = t.value; save();
     if (typeof preloadUpcomingAudio === 'function') preloadUpcomingAudio();
@@ -207,8 +236,16 @@ $('#ctrlBar').addEventListener('change', (e) => {
 });
 $('#ctrlBar').addEventListener('click', (e) => {
   const modeBtn = e.target.closest('#ctrlMode button');
+  const paceBtn = e.target.closest('#setPace button');
+  if ((modeBtn || paceBtn) && session && session.state !== 'done' &&
+      (session.retest || (session.lesson && session.lesson.recorded))) {
+    toast('请先完成当前词，再切换模式或节奏');
+    restoreTypingFocus();
+    return;
+  }
   if (modeBtn) {
     const nextMode = modeBtn.getAttribute('data-mode');
+    if (session && session.mode === nextMode && session.state !== 'done') { restoreTypingFocus(); return; }
     state.settings.mode = nextMode;
     if (session && session.state !== 'done') {
       session.mode = nextMode;
@@ -219,19 +256,27 @@ $('#ctrlBar').addEventListener('click', (e) => {
     save();
     renderCtrlBar();
     if (session && session.state !== 'done') {
+      if (lessonChanged(session)) {
+        beginWord(false);
+        restoreTypingFocus();
+        return;
+      }
       renderStage();
       if (session.state === 'typing' && autoPlayOnAppear(nextMode)) playAudio(session.cur);
     }
     restoreTypingFocus();
     return;
   }
-  const paceBtn = e.target.closest('#setPace button');
   if (paceBtn) {
+    if (state.settings.pace === paceBtn.getAttribute('data-pace')) { restoreTypingFocus(); return; }
     state.settings.pace = paceBtn.getAttribute('data-pace');
     save();
     renderCtrlBar();
     if (ui.drawerOpen) renderDrawer();
-    if (session && session.state !== 'done') { clearBlind(session); renderStage(); }
+    if (session && session.state !== 'done') {
+      if (lessonChanged(session)) beginWord(false);
+      else { clearBlind(session); renderStage(); }
+    }
     restoreTypingFocus();
     return;
   }
@@ -341,15 +386,19 @@ $('#stage').addEventListener('click', (e) => {
   }
   const btn = e.target.closest('button');
   const id = btn ? btn.id : '';
-  if (id === 'btnStartBig') startFromSetup();
+  if (id === 'btnStudyStart') enterStudyStep(2);
+  else if (id === 'btnStudySkip') enterStudyStep(4);
+  else if (btn && btn.hasAttribute('data-choice')) answerChoice(Number(btn.dataset.choice));
+  else if (id === 'btnStartBig') startFromSetup();
   else if (id === 'btnAgain') { if (session) startSession(session.scope); }
   else if (id === 'btnQuit') { if (session) endSession(); }
   else if (id === 'btnSpeak') {
+    if (session && isStudyPreview(session)) session.lesson.silent = false;
     if (session) playAudio(session.cur);
     restoreTypingFocus();
   }
   else if (id === 'btnSumWrong') {
-    const bad = session.results.filter((r) => r.result !== 'ok').map((r) => model.words.get(r.k)).filter(Boolean);
+    const bad = wordsForAnotherTry(session);
     startSession({ type: 'words', words: bad, mode: session.mode, count: 0 });
   } else if (id === 'btnSumWeakKeys') {
     const keys = (btn.getAttribute('data-keys') || '').split(',').filter((k) => /^[a-z]$/.test(k));
